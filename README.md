@@ -39,8 +39,7 @@ flowchart LR
 ```
 
 Detailed design: [`docs/architecture.md`](docs/architecture.md) · [`docs/ml.md`](docs/ml.md) ·
-[`docs/rag.md`](docs/rag.md) · [`docs/security.md`](docs/security.md) · [`docs/demo.md`](docs/demo.md) ·
-[`docs/interview-preparation.md`](docs/interview-preparation.md)
+[`docs/rag.md`](docs/rag.md) · [`docs/security.md`](docs/security.md) · [`docs/demo.md`](docs/demo.md)
 
 ---
 
