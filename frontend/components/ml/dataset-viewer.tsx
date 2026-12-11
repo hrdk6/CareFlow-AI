@@ -299,20 +299,20 @@ export function DatasetViewerModal({
             ))}
           </div>
 
-          <div className="relative min-w-[180px] flex-1 sm:max-w-xs">
+          <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" aria-hidden />
             <Input
               aria-label="Search dataset rows"
               placeholder="Filter eid, date, F/M, facid..."
               value={search}
               onChange={(e) => { setSearch(e.target.value); setOffset(0); setPageInput("1"); }}
-              className="h-8 pl-8 text-xs"
+              className="pl-8"
             />
           </div>
 
           <Select
             aria-label="Dataset split"
-            className="h-8 w-36 text-xs"
+            className="w-44 shrink-0"
             value={split}
             onChange={(e) => { setSplit(e.target.value); setOffset(0); setPageInput("1"); }}
             placeholder="All splits"
@@ -325,7 +325,7 @@ export function DatasetViewerModal({
 
           <Select
             aria-label="Target class"
-            className="h-8 w-44 text-xs"
+            className="w-52 shrink-0"
             value={target}
             onChange={(e) => { setTarget(e.target.value); setOffset(0); setPageInput("1"); }}
             placeholder="All stay lengths"
@@ -337,7 +337,7 @@ export function DatasetViewerModal({
 
           <Select
             aria-label="Rows per page"
-            className="h-8 w-28 text-xs"
+            className="w-36 shrink-0"
             value={limit}
             onChange={(e) => { setLimit(Number(e.target.value)); setOffset(0); setPageInput("1"); }}
             options={[

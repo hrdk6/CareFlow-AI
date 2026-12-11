@@ -127,6 +127,16 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
   cursor: pointer;
 }
 
+select.appearance-none {
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  appearance: none;
+}
+
+select.appearance-none::picker-icon {
+  display: none;
+}
+
 .scroll-thin {
   scrollbar-width: thin;
   scrollbar-color: #c9d4d9 transparent;

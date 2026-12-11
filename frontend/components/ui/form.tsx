@@ -2,11 +2,13 @@ import { ChevronDown } from "lucide-react";
 
 import { cn } from "@/lib/format";
 
-const control =
-  "block w-full rounded-lg border border-line-strong bg-panel px-3 py-1.5 text-sm text-ink shadow-[0_1px_2px_rgba(16,34,42,0.04)] " +
+const controlBase =
+  "w-full rounded-lg border border-line-strong bg-panel px-3 py-1.5 text-sm text-ink shadow-[0_1px_2px_rgba(16,34,42,0.04)] " +
   "transition-[border-color,box-shadow,background] duration-150 placeholder:text-faint " +
   "hover:border-[#b9c5cb] focus:border-accent focus:outline-none focus:ring-3 focus:ring-accent/15 " +
   "disabled:cursor-not-allowed disabled:bg-sunken disabled:opacity-60";
+
+const control = `block ${controlBase}`;
 
 export function Field({ label, hint, error, children, className }: {
   label: string; hint?: string; error?: string; children: React.ReactNode; className?: string;
@@ -31,7 +33,7 @@ export function Select({ options, placeholder, className, ...props }: React.Sele
   // Native select, drawn chevron: the OS arrow ignores the palette and the control rhythm.
   return (
     <div className={cn("relative", className)}>
-      <select {...props} className={cn(control, "h-9 cursor-pointer appearance-none pr-9")}>
+      <select {...props} className={cn(controlBase, "inline-block h-9 cursor-pointer appearance-none overflow-hidden text-ellipsis whitespace-nowrap align-top pr-9")}>
         {placeholder !== undefined && <option value="">{placeholder}</option>}
         {options.map((o) => (
           <option key={o.value} value={o.value}>{o.label}</option>

@@ -18,8 +18,14 @@ import { cn, fmtTime, titleCase } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import type { Appointment, Doctor, Page, PatientListItem, Slot } from "@/lib/types";
 
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const iso = (d: Date) => d.toISOString().slice(0, 10);
-const addDays = (d: string, n: number) => iso(new Date(new Date(`${d}T00:00:00Z`).getTime() + n * 86400000));
+const safeIso = (d: string) => {
+  if (!ISO_DATE.test(d)) return iso(new Date());
+  const parsed = new Date(`${d}T00:00:00Z`);
+  return Number.isNaN(parsed.getTime()) ? iso(new Date()) : d;
+};
+const addDays = (d: string, n: number) => iso(new Date(new Date(`${safeIso(d)}T00:00:00Z`).getTime() + n * 86400000));
 
 function AppointmentsView() {
   const params = useSearchParams();
@@ -28,9 +34,10 @@ function AppointmentsView() {
   const [doctor, setDoctor] = useState("");
   const [booking, setBooking] = useState(!!params.get("patient"));
   const [actionError, setActionError] = useState<string | null>(null);
+  const queryDay = safeIso(day);
   const { data: doctors } = useApi<Doctor[]>("/doctors");
   const { data, error, loading, reload } = useApi<Page<Appointment>>(
-    `/appointments${qs({ date_from: `${day}T00:00:00Z`, date_to: `${addDays(day, 1)}T00:00:00Z`, doctor_id: doctor, limit: 200 })}`);
+    `/appointments${qs({ date_from: `${queryDay}T00:00:00Z`, date_to: `${addDays(queryDay, 1)}T00:00:00Z`, doctor_id: doctor, limit: 200 })}`);
 
   async function act(a: Appointment, status: "checked_in" | "completed" | "no_show" | "cancel") {
     setActionError(null);
@@ -54,11 +61,11 @@ function AppointmentsView() {
         actions={can(PERMS.appointmentsWrite) && <Button onClick={() => setBooking(true)}><CalendarPlus className="h-4 w-4" /> Book appointment</Button>} />
       <Card bodyClassName="p-0">
         <div className="flex flex-wrap items-center gap-2 border-b border-line p-3">
-          <Button size="sm" variant="secondary" onClick={() => setDay(addDays(day, -1))} aria-label="Previous day"><ChevronLeft className="h-4 w-4" /></Button>
-          <Input type="date" value={day} onChange={(e) => setDay(e.target.value)} className="w-40" aria-label="Day" />
-          <Button size="sm" variant="secondary" onClick={() => setDay(addDays(day, 1))} aria-label="Next day"><ChevronRight className="h-4 w-4" /></Button>
+          <Button size="sm" variant="secondary" onClick={() => setDay(addDays(queryDay, -1))} aria-label="Previous day"><ChevronLeft className="h-4 w-4" /></Button>
+          <Input type="date" value={day} onChange={(e) => setDay(e.target.value)} className="max-w-[168px]" aria-label="Day" />
+          <Button size="sm" variant="secondary" onClick={() => setDay(addDays(queryDay, 1))} aria-label="Next day"><ChevronRight className="h-4 w-4" /></Button>
           <Button size="sm" variant="ghost" onClick={() => setDay(iso(new Date()))}>Today</Button>
-          <Select value={doctor} onChange={(e) => setDoctor(e.target.value)} placeholder="All clinicians" className="ml-auto max-w-[240px]" aria-label="Clinician"
+          <Select value={doctor} onChange={(e) => setDoctor(e.target.value)} placeholder="All clinicians" className="ml-auto w-full max-w-[240px]" aria-label="Clinician"
             options={(doctors ?? []).map((d) => ({ value: d.id, label: `${d.full_name} · ${d.specialty}` }))} />
         </div>
         {actionError && <div className="p-3"><ErrorState error={new Error(actionError)} compact /></div>}
@@ -95,8 +102,9 @@ function BookModal({ initialPatient, doctors, onClose, onBooked }: {
   const [reason, setReason] = useState("");
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  const validDay = ISO_DATE.test(day) ? day : null;
   const { data: patients } = useApi<Page<PatientListItem>>("/patients?limit=200");
-  const { data: slots, loading } = useApi<Slot[]>(doctorId ? `/doctors/${doctorId}/availability?day=${day}` : null);
+  const { data: slots, loading } = useApi<Slot[]>(doctorId && validDay ? `/doctors/${doctorId}/availability?day=${validDay}` : null);
 
   async function submit() {
     setBusy(true);
@@ -113,7 +121,7 @@ function BookModal({ initialPatient, doctors, onClose, onBooked }: {
   }
   return (
     <Modal open onClose={onClose} title="Book appointment" wide
-      footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button onClick={submit} loading={busy} disabled={!patientId || !slot || reason.length < 3}>Book</Button></>}>
+      footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button onClick={submit} loading={busy} disabled={!patientId || !slot || !validDay || reason.length < 3}>Book</Button></>}>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Patient"><Select value={patientId} onChange={(e) => setPatientId(e.target.value)} placeholder="Select patient"
           options={(patients?.items ?? []).map((p) => ({ value: p.id, label: `${p.full_name} (${p.mrn})` }))} /></Field>
@@ -129,7 +137,7 @@ function BookModal({ initialPatient, doctors, onClose, onBooked }: {
             <div className="flex flex-wrap gap-1.5">
               {slots.map((s) => (
                 <button key={s.start} onClick={() => setSlot(s.start)}
-                  className={cn("rounded border px-2 py-1 font-mono text-xs", slot === s.start ? "border-accent bg-accent text-ink" : "border-line-strong hover:border-accent")}>
+                  className={cn("rounded border px-2 py-1 font-mono text-xs", slot === s.start ? "border-accent bg-accent text-white" : "border-line-strong hover:border-accent")}>
                   {fmtTime(s.start)}
                 </button>
               ))}
