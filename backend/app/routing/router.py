@@ -54,7 +54,8 @@ _RULES: list[tuple[Intent, re.Pattern]] = [
     (Intent.EXPLAIN_PREDICTION, re.compile(
         r"\bwhy\b.*\b(risk|readmi\w*|predict\w*|score|flag\w*|length of stay)\b|"
         r"\b(explain|factors?|drivers?|contribut\w*)\b.*\b(risk|readmi\w*|predict\w*)\b", re.I)),
-    (Intent.READMISSION, re.compile(r"\breadmi\w*\b|\b(re-?admission|readmit)\b|\brisk of (coming back|return)", re.I)),
+    (Intent.READMISSION, re.compile(r"\breadmi\w*\b|\b(re-?admission|readmit)\b|\brisk of (coming back|return)|"
+                                    r"\b(prolonged|extended) stay risk\b|\bstay risk\b", re.I)),
     (Intent.LENGTH_OF_STAY, re.compile(r"\blength of stay\b|\bLOS\b|\bhow long\b.*\b(stay|admit\w*|hospital)\b|"
                                        r"\bexpected (discharge|stay)\b", re.I)),
     (Intent.TREATMENT_CHANGES, re.compile(r"\b(treatment|medication|medicine|drug|therapy|dose|dosing)\s+changes?\b|"

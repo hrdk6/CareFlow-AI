@@ -28,8 +28,6 @@ dependencies = [
     "httpx>=0.27",
     "anthropic>=0.40",
     "prometheus-client>=0.20",
-    "pydicom>=3.0.2",
-    "onnx>=1.23.0",
 ]
 
 [dependency-groups]
@@ -40,7 +38,6 @@ dev = [
     "pgserver>=0.1.4",
     "fpdf2>=2.8",
     "fhir-resources>=8.3",
-    "pyarrow>=25.0.1",
 ]
 
 [build-system]

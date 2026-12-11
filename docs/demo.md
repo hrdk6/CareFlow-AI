@@ -59,23 +59,6 @@ the nurse in one window and the doctor in another.
 | 32 | Only a clinician writes to the record | **Review and sign** | Signing is blocked until each flagged sentence is edited, removed or confirmed; then *Records* shows the summary with "AI-assisted", who signed, how much was changed, and the sources behind each marker |
 | 33 | Export as FHIR | Patient header → **Export as FHIR** | 300+ resources, the codes they carry (ICD-10-CM, LOINC, UCUM, WHO ATC, SNOMED CT), and the raw Patient resource. As reception, `/api/fhir/Patient/P1024/$everything` returns a FHIR `OperationOutcome` with `forbidden` |
 
-## Part 3 — radiology
-
-The seeded hospital ships 24 chest films. They are real DICOM objects built from held-out films of the
-public NIH release, with invented identities in their headers so that ingestion has something to strip.
-
-| # | Step | Where / what to do | What proves it works |
-|---|---|---|---|
-| 34 | The reading queue | **Radiology** (doctor or nurse) | Films ordered by the model's probability that the film shows anything, with what it raised, how long each has waited, and which patients are inpatients. A film the model did not score says so rather than looking normal |
-| 35 | Read a film | *Read* on the first row | A real viewer: drag to window and level, scroll to zoom, shift-drag to pan, invert. The footer shows the window values, as a PACS would |
-| 36 | What the model says, and how much to trust it | Right-hand panel | Each finding with its probability, its cut-off, the base rate, ROC-AUC with a 95% interval, and what the cut-off catches and clears. Note the wording: "not ruled out" at the 90%-sensitivity cut-off, "for attention" only above the higher one |
-| 37 | Where it was looking | Click a finding | The class activation map appears over the film. It is exact, not an approximation: the head is linear on pooled features, so the map uses the same weights as the probability |
-| 38 | What ingestion removed | **De-identified on arrival**, below the report | "9 identifying tags removed and 5 emptied…", and *Which tags* lists them. The file on disk has no patient name, accession, institution or device tag, and its dates are shifted |
-| 39 | The radiologist writes the report | Type findings and an impression, answer *Did the model's flags match your read?*, **Sign report** | The report enters the medical record. Open **Records**: it is marked *Model shown* — not *AI-assisted* — because the model wrote none of the text, and the provenance records what it had flagged and that the reader agreed, partly agreed or disagreed |
-| 40 | It is in the export too | Patient header → **Export as FHIR** | `ImagingStudy` (DICOM UIDs, SNOMED CT body site), `DiagnosticReport` with the impression as its conclusion, and a `RiskAssessment` carrying one prediction per finding |
-| 41 | Upload one yourself | Patient → **Imaging** → *Add study* with any single-frame DICOM | The answer names how many identifying tags were removed before the file was written. A film that is not a frontal chest is stored and displayed, and explicitly not scored |
-| 42 | The model card | **Model performance** → *Chest radiograph triage* | All fourteen findings with their intervals, including the six that are **not shown in the product** because they missed the bar, accuracy by sex, age band and view, and the age/sex/view-only baseline that shows the model is reading the chest and not the camera |
-
 ## Timing expectations
 
 * Structured and ML endpoints: 15–350 ms. Retrieval with reranking: ~1 s on CPU.
@@ -84,8 +67,7 @@ public NIH release, with invented identities in their headers so that ingestion 
 * Discharge draft: ~1.5 s with Groq (records 30 ms, policy 10 ms, readmission model 500 ms, prose ~900 ms);
   ~0.2 s once the model is warm with no language model at all, since the prose is then assembled from templates.
 * FHIR `$everything` for the demo patient: ~270 ms for 341 resources.
-* Scoring a chest film: ~60 ms once the backbone is loaded (about a second on the first film of a
-  process). The name-finding pass adds a few hundred milliseconds to a prompt with free text in it.
+* The name-finding pass adds a few hundred milliseconds to a prompt with free text in it.
 * **Extractive mode** (no LLM): whole AI answers in 0.1–2 s.
 * **Local LLM through Ollama on a CPU-only laptop**: measured 80 s (`llama3:8b`) to 143 s (`gemma4:12b`,
   thinking disabled) for a document question; patient summaries with larger evidence take longer. Use a GPU, a smaller model, or the Anthropic provider for a responsive demo; if the LLM

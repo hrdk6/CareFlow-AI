@@ -531,15 +531,15 @@ class DischargeCopilot:
         ]
         model = None
         if pred is None:
-            criteria.append(PolicyCheck(key="model_flag", label="High readmission risk flag from the predictive model",
+            criteria.append(PolicyCheck(key="model_flag", label="High prolonged-stay / clinical risk flag from the predictive model",
                                         status="unknown", refs=s,
                                         detail="The model could not score this admission (it scores the current or "
                                                "most recent admission)."))
         else:
             criteria.append(PolicyCheck(
-                key="model_flag", label="High readmission risk flag from the predictive model",
+                key="model_flag", label="High prolonged-stay / clinical risk flag from the predictive model",
                 status="met" if pred.flagged else "not_met", refs=[g.admission_ref, *s],
-                detail=f"{pred.value:.1%} estimated 30-day readmission risk, {'above' if pred.flagged else 'below'} the "
+                detail=f"{pred.value:.1%} estimated prolonged-stay risk (>= 5 days), {'above' if pred.flagged else 'below'} the "
                        f"model's alert threshold of {pred.threshold:.1%} ({pred.model_name} v{pred.model_version}). "
                        "Decision support only."))
             model = {"probability": pred.value, "threshold": pred.threshold, "flagged": pred.flagged,

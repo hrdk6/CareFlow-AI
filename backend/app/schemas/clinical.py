@@ -260,7 +260,7 @@ class TimelineEvent(BaseModel):
     id: str
     at: datetime
     category: Literal["admission", "discharge", "visit", "emergency", "diagnosis", "medication_start",
-                      "medication_change", "medication_stop", "lab_abnormal", "appointment", "imaging"]
+                      "medication_change", "medication_stop", "lab_abnormal", "appointment"]
     title: str
     detail: str | None = None
     source_type: str

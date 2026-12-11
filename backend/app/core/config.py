@@ -30,7 +30,7 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     access_token_minutes: int = 60
     cookie_secure: bool = False
-    cors_origins: list[str] = ["http://localhost:3000"]
+    cors_origins: list[str] | str = ["http://localhost:3000"]
 
     # --- public demo hardening ---
     # On a shared public demo, one visitor must not be able to lock the others out: the seeded demo accounts
@@ -49,9 +49,6 @@ class Settings(BaseSettings):
 
     # --- ML ---
     model_dir: Path = REPO_DIR / "ml" / "artifacts"
-    # Score chest radiographs when they are ingested. Off means studies are stored and viewable but not
-    # scored - which is also what happens on a host where the backbone cannot be downloaded.
-    imaging_triage: bool = True
 
     # --- embeddings / retrieval ---
     embedding_provider: Literal["fastembed", "hashing"] = "fastembed"

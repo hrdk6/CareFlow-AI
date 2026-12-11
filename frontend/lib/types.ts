@@ -52,21 +52,11 @@ export interface MedicalRecord {
   diagnosis_summary: string | null; notes: string | null; treatment_plan: string | null;
   ai_provenance?: AIProvenance | null;
 }
-/**
- * Set on a record a model had a hand in. Two kinds, and the difference matters: a discharge summary was
- * DRAFTED by a model and edited by the clinician who signed it; a radiology report was written entirely by
- * the clinician, with a triage model's output on screen while they wrote it.
- */
+/** Set on a discharge summary drafted by the discharge co-pilot and signed by a clinician. */
 export interface AIProvenance {
-  kind?: "radiology_triage_shown";
-  signed_by: string; signed_at: string;
-  // discharge co-pilot
-  draft_id?: number; generated_by?: string; generated_at?: string; edited_pct?: number;
-  unsupported_confirmed?: number;
-  sources?: Record<string, { source_type: string; source_id: number; label: string; date: string | null }>;
-  // radiology
-  model?: string | null; model_agreement?: string | null; priority?: string | null;
-  priority_score?: number | null; flagged?: string[];
+  draft_id: number; generated_by: string; generated_at: string; signed_by: string; signed_at: string;
+  edited_pct: number; unsupported_confirmed: number;
+  sources: Record<string, { source_type: string; source_id: number; label: string; date: string | null }>;
 }
 export interface Prescription {
   id: number; patient_id: number; patient_mrn: string | null; medication_id: number; medication: string; drug_class: string;
@@ -88,7 +78,7 @@ export interface TimelineEvent {
 
 export interface Factor { feature: string; label: string; value: string; contribution: number; direction: "up" | "down"; text: string }
 export interface Prediction {
-  prediction_type: "readmission_30d" | "length_of_stay"; status: "ok" | "not_applicable"; reason: string | null;
+  prediction_type: "prolonged_stay" | "length_of_stay"; status: "ok" | "not_applicable"; reason: string | null;
   prediction_id: number | null; value: number | null; label: string | null; unit: string | null; threshold: number | null;
   flagged: boolean | null; interval: [number, number] | null; model_name: string | null; model_version: string | null;
   model_algorithm: string | null; trained_at: string | null; predicted_at: string | null;
@@ -147,9 +137,39 @@ export interface AIResponse {
   created_at: string; disclaimer: string;
 }
 
+export interface DatasetColumn {
+  name: string;
+  label: string;
+  role: "feature" | "target" | "excluded";
+  dtype: "numeric" | "binary" | "categorical" | "identifier" | "date";
+  unit: string;
+  group: string;
+  db_source: string;
+  reason?: string;
+  summary?: {
+    min?: number; median?: number; mean?: number; max?: number;
+    positive_count?: number; positive_rate?: number;
+    categories?: Record<string, number>; unique?: number;
+  };
+}
+export interface DatasetInfo {
+  id: string; name: string; publisher: string; license: string; source_url: string; sha256: string;
+  total_rows: number; total_columns: number; feature_columns: number; excluded_columns: number;
+  prolonged_threshold_days: number; prolonged_count: number; prolonged_rate: number;
+  split_counts: { train: number; validation: number; test: number };
+}
+export interface DatasetPage {
+  dataset: DatasetInfo;
+  columns: DatasetColumn[];
+  total: number;
+  limit: number;
+  offset: number;
+  rows: (Record<string, string | number | boolean | null> & { _split: string; _prolonged: boolean })[];
+}
 export interface ModelCard {
   model_name: string; version: string; is_active: boolean; task: string; algorithm: string; trained_at: string;
-  dataset: Record<string, unknown>; features: { numeric: string[]; categorical: string[]; labels: Record<string, string> };
+  dataset: Record<string, unknown>;
+  features: { numeric: string[]; categorical: string[]; labels: Record<string, string>; catalog?: DatasetColumn[] };
   metrics: Record<string, Record<string, unknown>>; candidates: Record<string, unknown>[];
   global_importance: Record<string, number>; leakage_ablation: Record<string, unknown>; limitations: string[];
   intended_use: string; extra: Record<string, unknown>;
@@ -219,43 +239,4 @@ export interface WardPatient {
 }
 export interface WardBoard {
   generated_at: string; patients: WardPatient[]; counts: Record<string, number>; citations: Citation[]; note: string;
-}
-
-// ---- radiology ----------------------------------------------------------------------------------
-export type Priority = "routine" | "elevated" | "priority";
-export type Agreement = "agreed" | "partly" | "disagreed" | "not_used";
-export interface Finding {
-  finding: string; label: string; probability: number; threshold: number; flagged: boolean; priority: boolean;
-  roc_auc: number; roc_auc_ci: number[]; sensitivity: number | null; specificity: number | null;
-  prevalence: number; attention: number[][];
-}
-export interface Triage {
-  priority: Priority; priority_score: number; findings: Finding[]; model_name: string; model_version: string;
-  trained_at: string; backbone: string; operating_point: string; limitations: string[]; disclaimer: string;
-  scored_at: string | null; inference_ms: number | null;
-}
-export interface Deidentification {
-  method: string; removed_tags: string[]; blanked_tags: string[]; date_tags_shifted: string[];
-  shift_days: number; private_tags_removed: boolean; uids_regenerated: boolean;
-}
-export interface ImagingReport {
-  id: number; findings: string; impression: string; status: "draft" | "final"; model_agreement: Agreement | null;
-  reported_by: string | null; signed_at: string | null; record_id: number | null;
-}
-export interface ImagingStudy {
-  id: number; patient_id: number; accession: string; study_uid: string; modality: string; body_part: string | null;
-  view_position: string | null; description: string | null; indication: string | null; acquired_at: string;
-  rows: number; columns: number; bits_stored: number; window_center: number; window_width: number; source: string;
-  deidentification: Deidentification; triage: Triage | null; report: ImagingReport | null;
-}
-export interface WorklistItem {
-  study_id: number; accession: string; patient_id: number; mrn: string; full_name: string; age: number; sex: string;
-  department: string | null; inpatient: boolean; acquired_at: string; waiting_hours: number;
-  description: string | null; indication: string | null; view_position: string | null;
-  priority: Priority | null; priority_score: number | null; flagged: string[]; reported: boolean;
-  reported_at: string | null;
-}
-export interface Worklist {
-  generated_at: string; items: WorklistItem[]; counts: Record<string, number>; model_available: boolean;
-  model_name: string | null; model_version: string | null; note: string; disclaimer: string;
 }

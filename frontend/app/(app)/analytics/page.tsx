@@ -1,107 +1,189 @@
 "use client";
 
+import { Table2 } from "lucide-react";
 import { useState } from "react";
 
 import { BarList, ConfusionMatrix, LineChart } from "@/components/charts";
-import { ChestXrayCard } from "@/components/imaging/model-card";
+import { DatasetSummaryCard, DatasetViewerModal } from "@/components/ml/dataset-viewer";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, PageHeader, StatCard } from "@/components/ui/card";
 import { ErrorState, Notice, Skeleton } from "@/components/ui/feedback";
 import { Tabs } from "@/components/ui/tabs";
-import { num } from "@/lib/format";
+import { num, pct } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import type { ModelCard } from "@/lib/types";
 
 type Metrics = Record<string, number | Record<string, number> | [number, number][] | { mean_predicted: number; observed_rate: number }[]>;
 
 export default function AnalyticsPage() {
-  const [tab, setTab] = useState<"readmission" | "los" | "cxr" | "rag" | "similarity">("readmission");
+  const [tab, setTab] = useState<"prolonged" | "los" | "rag" | "similarity">("prolonged");
+  const [datasetOpen, setDatasetOpen] = useState(false);
   const { data: cards, error, loading, reload } = useApi<ModelCard[]>("/ml/models");
-  const readmission = cards?.find((c) => c.model_name === "readmission_30d" && c.is_active);
+  const prolonged = cards?.find((c) => c.model_name === "prolonged_stay" && c.is_active);
   const los = cards?.find((c) => c.model_name === "length_of_stay" && c.is_active);
-  const cxr = cards?.find((c) => c.model_name === "chest_xray_triage" && c.is_active);
+
   return (
     <>
-      <PageHeader title="Model performance" subtitle="How well the prediction models and the assistant's search perform on held-out data. Every figure comes from the evaluation scripts." />
-      <Tabs active={tab} onChange={setTab} tabs={[
-        { id: "readmission", label: "Readmission model" }, { id: "los", label: "Length-of-stay model" },
-        { id: "cxr", label: "Chest radiograph triage", hidden: !cxr },
-        { id: "rag", label: "RAG evaluation" }, { id: "similarity", label: "Patient similarity" },
-      ]} />
+      <PageHeader
+        title="Model performance"
+        subtitle="Held-out test evaluation for CareFlow's clinical prediction models, retrieval pipeline, and patient similarity. Every number is produced directly by the training and evaluation scripts."
+        actions={
+          <Button onClick={() => setDatasetOpen(true)}>
+            <Table2 className="h-4 w-4" aria-hidden />
+            View full dataset (100,000 rows)
+          </Button>
+        }
+      />
+      <Tabs
+        active={tab}
+        onChange={setTab}
+        tabs={[
+          { id: "prolonged", label: "Classification · Prolonged stay" },
+          { id: "los", label: "Regression · Length of stay" },
+          { id: "rag", label: "RAG evaluation" },
+          { id: "similarity", label: "Patient similarity" },
+        ]}
+      />
       <div className="mt-4">
         {error && <ErrorState error={error} onRetry={reload} />}
         {loading && !cards && <Skeleton lines={8} />}
-        {tab === "readmission" && readmission && <ReadmissionCard card={readmission} />}
-        {tab === "los" && los && <LosCard card={los} />}
-        {tab === "cxr" && cxr && <ChestXrayCard card={cxr} />}
+        {tab === "prolonged" && prolonged && <ProlongedStayCard card={prolonged} onInspect={() => setDatasetOpen(true)} />}
+        {tab === "los" && los && <LosCard card={los} onInspect={() => setDatasetOpen(true)} />}
         {tab === "rag" && <RagEval />}
         {tab === "similarity" && <SimilarityEval />}
       </div>
+      <DatasetViewerModal open={datasetOpen} onClose={() => setDatasetOpen(false)} />
     </>
   );
 }
 
 function ModelHeader({ card }: { card: ModelCard }) {
-  const d = card.dataset as { name: string; license: string; rows_used: number; sha256: string; rows_excluded: Record<string, number> };
+  const d = card.dataset as {
+    name: string; publisher?: string; license: string; rows_used: number; sha256: string;
+    rows_excluded: Record<string, number>;
+  };
+  const split = card.extra.split as { method: string; train: number; validation: number; test: number } | undefined;
   return (
     <Card>
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-mono text-sm font-semibold text-ink">{card.model_name}@{card.version}</span>
-        <Badge tone="success">active</Badge><Badge tone="info">{card.algorithm}</Badge>
+        <Badge tone="success">active</Badge>
+        <Badge tone="info">{card.algorithm}</Badge>
+        <Badge tone="violet">{card.task}</Badge>
         <span className="text-xs text-muted">trained {card.trained_at.slice(0, 10)}</span>
       </div>
       <p className="mt-2 text-sm text-ink-2">{card.intended_use}</p>
       <div className="mt-2 text-xs text-muted">
-        Dataset: {d.name} ({d.license}) · {d.rows_used.toLocaleString()} encounters used · excluded {Object.entries(d.rows_excluded).map(([k, v]) => `${v} ${k.replace(/_/g, " ")}`).join(", ")} · sha256 <span className="font-mono">{d.sha256.slice(0, 12)}…</span>
+        Target: <span className="font-medium text-ink-2">{String(card.extra.target ?? "")}</span>
       </div>
-      <div className="mt-1 text-xs text-muted">Split: {String((card.extra.split as { method: string })?.method)} · selection by {String(card.extra.selection_metric)}</div>
+      <div className="mt-1 text-xs text-muted">
+        Dataset: {d.name} ({d.license}) · {d.rows_used.toLocaleString()} encounters used
+        {split ? ` · Train ${split.train.toLocaleString()} / Val ${split.validation.toLocaleString()} / Test ${split.test.toLocaleString()}` : ""}
+        {" "}· selection by {String(card.extra.selection_metric)}
+      </div>
     </Card>
   );
 }
 
-function ReadmissionCard({ card }: { card: ModelCard }) {
+function ProlongedStayCard({ card, onInspect }: { card: ModelCard; onInspect: () => void }) {
   const t = card.metrics.test as unknown as Metrics & { confusion_matrix: { tn: number; fp: number; fn: number; tp: number } };
   const base = card.metrics.baseline_validation as Record<string, number>;
   const cal = card.extra.calibration as Record<string, number>;
-  const ablation = card.leakage_ablation as { grouped_split_test: Record<string, number>; row_split_test: Record<string, number>; note: string };
+  const ablation = card.leakage_ablation as {
+    clean_features_test: Record<string, number>;
+    with_date_leakage_test: Record<string, number>;
+    excluded_columns?: string[];
+    note: string;
+  };
+  const d = card.dataset as {
+    id?: string; name: string; publisher?: string; license: string; source_url?: string;
+    rows_used: number; sha256: string; total_columns?: number; feature_columns?: number;
+  };
   return (
     <div className="space-y-4">
       <ModelHeader card={card} />
       <div className="grid gap-3 sm:grid-cols-3 xl:grid-cols-6">
-        <StatCard label="ROC-AUC (test)" value={num(t.roc_auc as number, 3)} hint="0.5 = chance" />
-        <StatCard label="PR-AUC (test)" value={num(t.pr_auc as number, 3)} hint={`baseline ${num(t.prevalence as number, 3)}`} />
-        <StatCard label="Precision" value={num(t.precision as number, 3)} hint={`at threshold ${num(t.threshold as number, 3)}`} />
-        <StatCard label="Recall" value={num(t.recall as number, 3)} />
-        <StatCard label="F1" value={num(t.f1 as number, 3)} />
-        <StatCard label="Brier" value={num(t.brier as number, 4)} hint={`raw ${num(cal.test_brier_uncalibrated, 4)}`} />
+        <StatCard label="Accuracy (test)" value={pct(t.accuracy as number)} hint={`n = ${(t.n as number).toLocaleString()} test`} />
+        <StatCard label="Precision (test)" value={pct(t.precision as number)} hint={`threshold ${num(t.threshold as number, 3)}`} />
+        <StatCard label="Recall (test)" value={pct(t.recall as number)} hint="prolonged ≥ 5d" />
+        <StatCard label="F1 Score" value={pct(t.f1 as number)} />
+        <StatCard label="ROC-AUC (test)" value={num(t.roc_auc as number, 4)} hint="0.5 = chance" />
+        <StatCard label="PR-AUC (test)" value={num(t.pr_auc as number, 4)} hint={`base ${num(t.prevalence as number, 3)} · Brier ${num(t.brier as number, 4)}`} />
+      </div>
+      <DatasetSummaryCard dataset={d} catalog={card.features.catalog} onInspect={onInspect} />
+      <div className="grid gap-4 xl:grid-cols-3">
+        <Card title="ROC curve (test)">
+          <LineChart
+            diagonal xDomain={[0, 1]} yDomain={[0, 1]} xLabel="False positive rate" yLabel="True positive rate"
+            series={[{ name: "model", color: "var(--color-ok)", points: t.roc_curve as [number, number][] }]}
+            xFormat={(v) => v.toFixed(1)} yFormat={(v) => v.toFixed(1)}
+          />
+        </Card>
+        <Card title="Precision–recall (test)">
+          <LineChart
+            xDomain={[0, 1]} yDomain={[0, 1]} xLabel="Recall" yLabel="Precision"
+            refLines={[{ y: t.prevalence as number, label: "prevalence", color: "var(--color-muted)" }]}
+            series={[{ name: "model", color: "var(--color-ai)", points: t.pr_curve as [number, number][] }]}
+          />
+        </Card>
+        <Card title="Calibration (test deciles)">
+          <LineChart
+            diagonal xDomain={[0, 1]} yDomain={[0, 1]} xLabel="Mean predicted" yLabel="Observed rate"
+            series={[{
+              name: "calibrated", color: "var(--color-warn)",
+              points: (t.calibration as { mean_predicted: number; observed_rate: number }[]).map((b) => [b.mean_predicted, b.observed_rate]),
+            }]}
+            xFormat={(v) => v.toFixed(1)} yFormat={(v) => v.toFixed(1)}
+          />
+        </Card>
       </div>
       <div className="grid gap-4 xl:grid-cols-3">
-        <Card title="ROC curve (test)"><LineChart diagonal xDomain={[0, 1]} yDomain={[0, 1]} xLabel="False positive rate" yLabel="True positive rate"
-          series={[{ name: "model", color: "var(--color-ok)", points: t.roc_curve as [number, number][] }]} xFormat={(v) => v.toFixed(1)} yFormat={(v) => v.toFixed(1)} /></Card>
-        <Card title="Precision–recall (test)"><LineChart xDomain={[0, 1]} yDomain={[0, 1]} xLabel="Recall" yLabel="Precision"
-          refLines={[{ y: t.prevalence as number, label: "prevalence", color: "var(--color-muted)" }]}
-          series={[{ name: "model", color: "var(--color-ai)", points: t.pr_curve as [number, number][] }]} /></Card>
-        <Card title="Calibration (test deciles)"><LineChart diagonal xDomain={[0, 0.5]} yDomain={[0, 0.5]} xLabel="Mean predicted" yLabel="Observed rate"
-          series={[{ name: "calibrated", color: "var(--color-warn)", points: (t.calibration as { mean_predicted: number; observed_rate: number }[]).map((b) => [b.mean_predicted, b.observed_rate]) }]}
-          xFormat={(v) => v.toFixed(2)} yFormat={(v) => v.toFixed(2)} /></Card>
-      </div>
-      <div className="grid gap-4 xl:grid-cols-3">
-        <Card title="Confusion matrix (test)"><ConfusionMatrix {...t.confusion_matrix} />
-          <p className="mt-3 text-xs text-muted">Threshold chosen on validation to maximise F1 on calibrated scores; the test set was used once.</p></Card>
-        <Card title="Global feature importance" subtitle={`mean |SHAP| on test sample`} className="xl:col-span-2">
-          <BarList items={Object.entries(card.global_importance).slice(0, 12).map(([k, v]) => ({ label: card.features.labels[k] ?? k, value: v }))} format={(v) => v.toFixed(4)} />
+        <Card title="Confusion matrix (test)">
+          <ConfusionMatrix {...t.confusion_matrix} />
+          <p className="mt-3 text-xs text-muted">
+            Isotonic calibration fitted on validation (Brier {num(cal.test_brier_uncalibrated, 4)} → {num(cal.test_brier_calibrated, 4)}); threshold chosen on validation to maximise F1.
+          </p>
+        </Card>
+        <Card title="Global feature importance" subtitle="mean |SHAP| on held-out test sample" className="xl:col-span-2">
+          <BarList
+            items={Object.entries(card.global_importance).slice(0, 12).map(([k, v]) => ({
+              label: `${card.features.labels[k] ?? k} (${k})`, value: v,
+            }))}
+            format={(v) => v.toFixed(4)}
+          />
         </Card>
       </div>
       <div className="grid gap-4 xl:grid-cols-2">
-        <Card title="Candidate models" subtitle="Selected on validation PR-AUC" bodyClassName="p-0"><CandidatesTable rows={card.candidates} kind="classification" /></Card>
-        <Card title="Leakage ablation">
-          <table className="w-full text-sm"><thead><tr className="text-left text-xs text-muted"><th>Split</th><th>ROC-AUC</th><th>PR-AUC</th></tr></thead>
-            <tbody>
-              <tr><td>Grouped by patient (deployed)</td><td>{num(ablation.grouped_split_test.roc_auc, 3)}</td><td>{num(ablation.grouped_split_test.pr_auc, 3)}</td></tr>
-              <tr><td>Naive row split</td><td>{num(ablation.row_split_test.roc_auc, 3)}</td><td>{num(ablation.row_split_test.pr_auc, 3)}</td></tr>
-            </tbody></table>
+        <Card title="Candidate models" subtitle="Selected on validation PR-AUC" bodyClassName="p-0">
+          <CandidatesTable rows={card.candidates} kind="classification" />
+        </Card>
+        <Card title="Leakage prevention & ablation">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-line text-left text-xs text-muted">
+                <th className="py-1.5">Feature set</th><th>Accuracy</th><th>Precision</th><th>ROC-AUC</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              <tr>
+                <td className="py-1.5">Clean admission-time clinical (deployed)</td>
+                <td className="tabular-nums">{pct(ablation.clean_features_test.accuracy)}</td>
+                <td className="tabular-nums">{pct(ablation.clean_features_test.precision)}</td>
+                <td className="tabular-nums">{num(ablation.clean_features_test.roc_auc, 4)}</td>
+              </tr>
+              <tr>
+                <td className="py-1.5">With date leakage (discharged − vdate)</td>
+                <td className="tabular-nums">{pct(ablation.with_date_leakage_test.accuracy)}</td>
+                <td className="tabular-nums">{pct(ablation.with_date_leakage_test.precision)}</td>
+                <td className="tabular-nums">{num(ablation.with_date_leakage_test.roc_auc, 4)}</td>
+              </tr>
+            </tbody>
+          </table>
           <p className="mt-2 text-xs text-muted">{ablation.note}</p>
-          <p className="mt-2 text-xs text-muted">Baseline (predict prevalence) validation: ROC-AUC {num(base.roc_auc, 3)}, PR-AUC {num(base.pr_auc, 3)}.</p>
+          <p className="mt-2 text-xs text-muted">
+            Baseline (predict prevalence) validation: ROC-AUC {num(base.roc_auc, 3)}, PR-AUC {num(base.pr_auc, 3)}.
+          </p>
         </Card>
       </div>
       <Limitations items={card.limitations} />
@@ -109,54 +191,140 @@ function ReadmissionCard({ card }: { card: ModelCard }) {
   );
 }
 
-function LosCard({ card }: { card: ModelCard }) {
+function LosCard({ card, onInspect }: { card: ModelCard; onInspect: () => void }) {
   const t = card.metrics.test as Record<string, number>;
   const b = card.metrics.baseline_test as Record<string, number>;
   const pi = card.extra.prediction_interval as Record<string, number>;
-  const ab = card.leakage_ablation as { admission_time_features_test: Record<string, number>; with_stay_time_features_test: Record<string, number>; extra_features: string[]; note: string };
+  const ab = card.leakage_ablation as {
+    admission_time_features_test: Record<string, number>;
+    with_date_leakage_test: Record<string, number>;
+    extra_features: string[];
+    note: string;
+  };
+  const d = card.dataset as {
+    id?: string; name: string; publisher?: string; license: string; source_url?: string;
+    rows_used: number; sha256: string; total_columns?: number; feature_columns?: number;
+  };
   return (
     <div className="space-y-4">
       <ModelHeader card={card} />
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="MAE (test)" value={`${num(t.mae)} d`} hint={`median baseline ${num(b.mae)} d`} />
-        <StatCard label="RMSE (test)" value={`${num(t.rmse)} d`} hint={`baseline ${num(b.rmse)} d`} />
-        <StatCard label="R² (test)" value={num(t.r2, 3)} hint={`baseline ${num(b.r2, 3)}`} />
-        <StatCard label="80% interval coverage" value={`${(pi.test_coverage * 100).toFixed(1)}%`} hint={`${num(pi.lower_residual)} / +${num(pi.upper_residual)} d`} />
+        <StatCard label="R² Score (test)" value={num(t.r2, 4)} hint={`${(t.r2 * 100).toFixed(1)}% variance explained`} />
+        <StatCard label="MAE (test)" value={`${num(t.mae, 3)} d`} hint={`median baseline ${num(b.mae, 2)} d`} />
+        <StatCard label="RMSE (test)" value={`${num(t.rmse, 3)} d`} hint={`baseline ${num(b.rmse, 2)} d`} />
+        <StatCard
+          label="80% interval coverage"
+          value={`${(pi.test_coverage * 100).toFixed(1)}%`}
+          hint={`${num(pi.lower_residual, 2)} / +${num(pi.upper_residual, 2)} d`}
+        />
       </div>
-      <Notice tone="warning">Admission-time information explains little of the variation in length of stay. The model beats the median baseline only modestly and is presented as a rough operational estimate.</Notice>
+      <DatasetSummaryCard dataset={d} catalog={card.features.catalog} onInspect={onInspect} />
       <div className="grid gap-4 xl:grid-cols-2">
-        <Card title="Candidate models" subtitle="Selected on validation MAE" bodyClassName="p-0"><CandidatesTable rows={card.candidates} kind="regression" /></Card>
-        <Card title="Leakage ablation">
-          <table className="w-full text-sm"><thead><tr className="text-left text-xs text-muted"><th>Features</th><th>MAE</th><th>R²</th></tr></thead>
-            <tbody>
-              <tr><td>Admission-time (deployed)</td><td>{num(ab.admission_time_features_test.mae)}</td><td>{num(ab.admission_time_features_test.r2, 3)}</td></tr>
-              <tr><td>+ stay-time features</td><td>{num(ab.with_stay_time_features_test.mae)}</td><td>{num(ab.with_stay_time_features_test.r2, 3)}</td></tr>
-            </tbody></table>
-          <p className="mt-2 text-xs text-muted">{ab.note} Extra features: {ab.extra_features.join(", ")}.</p>
+        <Card title="Candidate models" subtitle="Selected on validation MAE" bodyClassName="p-0">
+          <CandidatesTable rows={card.candidates} kind="regression" />
+        </Card>
+        <Card title="Leakage prevention & ablation">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-line text-left text-xs text-muted">
+                <th className="py-1.5">Feature set</th><th>Test R²</th><th>Test MAE</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              <tr>
+                <td className="py-1.5">Admission-time clinical (deployed)</td>
+                <td className="tabular-nums">{num(ab.admission_time_features_test.r2, 4)}</td>
+                <td className="tabular-nums">{num(ab.admission_time_features_test.mae, 3)} d</td>
+              </tr>
+              <tr>
+                <td className="py-1.5">+ date leakage ({ab.extra_features.join(", ")})</td>
+                <td className="tabular-nums">{num(ab.with_date_leakage_test.r2, 4)}</td>
+                <td className="tabular-nums">{num(ab.with_date_leakage_test.mae, 3)} d</td>
+              </tr>
+            </tbody>
+          </table>
+          <p className="mt-2 text-xs text-muted">{ab.note}</p>
         </Card>
       </div>
-      <Card title="Global feature importance (days)"><BarList items={Object.entries(card.global_importance).map(([k, v]) => ({ label: card.features.labels[k] ?? k, value: v }))} format={(v) => v.toFixed(3)} /></Card>
+      <Card title="Global feature importance (days)" subtitle="mean |SHAP| on held-out test sample">
+        <BarList
+          items={Object.entries(card.global_importance).slice(0, 12).map(([k, v]) => ({
+            label: `${card.features.labels[k] ?? k} (${k})`, value: v,
+          }))}
+          format={(v) => v.toFixed(4)}
+        />
+      </Card>
       <Limitations items={card.limitations} />
     </div>
   );
 }
 
 function CandidatesTable({ rows, kind }: { rows: Record<string, unknown>[]; kind: "classification" | "regression" }) {
-  const cols = kind === "classification" ? ["roc_auc", "pr_auc", "f1"] : ["mae", "rmse", "r2"];
+  if (kind === "classification") {
+    return (
+      <div className="overflow-x-auto">
+        <table className="w-full text-xs">
+          <thead>
+            <tr className="border-b border-line text-left text-[11px] font-medium text-muted">
+              <th className="px-3 py-2">Candidate</th>
+              <th className="px-2">Val Acc</th>
+              <th className="px-2">Val Prec</th>
+              <th className="px-2">Val PR-AUC</th>
+              <th className="px-2">Test Acc</th>
+              <th className="px-2">Test Prec</th>
+              <th className="px-2">Test F1</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-line">
+            {rows.map((r) => {
+              const v = r.validation as Record<string, number>, te = r.test as Record<string, number>;
+              return (
+                <tr key={String(r.candidate)}>
+                  <td className="px-3 py-1.5 font-mono">{String(r.candidate)}</td>
+                  <td className="px-2 tabular-nums">{pct(v.accuracy)}</td>
+                  <td className="px-2 tabular-nums">{pct(v.precision)}</td>
+                  <td className="px-2 tabular-nums">{num(v.pr_auc, 3)}</td>
+                  <td className="px-2 tabular-nums">{pct(te.accuracy)}</td>
+                  <td className="px-2 tabular-nums">{pct(te.precision)}</td>
+                  <td className="px-2 tabular-nums">{pct(te.f1)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
   return (
-    <table className="w-full text-sm">
-      <thead><tr className="border-b border-line text-left text-xs font-medium text-muted"><th className="px-3 py-2">Candidate</th>{cols.map((c) => <th key={c} className="px-2">Validation {c.replace(/_/g, "-").toUpperCase()}</th>)}<th className="px-2">Test {cols[kind === "classification" ? 1 : 0].replace(/_/g, "-").toUpperCase()}</th></tr></thead>
-      <tbody className="divide-y divide-line">
-        {rows.map((r) => {
-          const v = r.validation as Record<string, number>, te = r.test as Record<string, number>;
-          return (
-            <tr key={String(r.candidate)}><td className="px-3 py-1.5 font-mono text-xs">{String(r.candidate)}</td>
-              {cols.map((c) => <td key={c} className="px-2 tabular-nums">{num(v[c], 3)}</td>)}
-              <td className="px-2 tabular-nums">{num(te[cols[kind === "classification" ? 1 : 0]], 3)}</td></tr>
-          );
-        })}
-      </tbody>
-    </table>
+    <div className="overflow-x-auto">
+      <table className="w-full text-xs">
+        <thead>
+          <tr className="border-b border-line text-left text-[11px] font-medium text-muted">
+            <th className="px-3 py-2">Candidate</th>
+            <th className="px-2">Val R²</th>
+            <th className="px-2">Val MAE</th>
+            <th className="px-2">Val RMSE</th>
+            <th className="px-2">Test R²</th>
+            <th className="px-2">Test MAE</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-line">
+          {rows.map((r) => {
+            const v = r.validation as Record<string, number>, te = r.test as Record<string, number>;
+            return (
+              <tr key={String(r.candidate)}>
+                <td className="px-3 py-1.5 font-mono">{String(r.candidate)}</td>
+                <td className="px-2 tabular-nums">{num(v.r2, 4)}</td>
+                <td className="px-2 tabular-nums">{num(v.mae, 3)}</td>
+                <td className="px-2 tabular-nums">{num(v.rmse, 3)}</td>
+                <td className="px-2 tabular-nums">{num(te.r2, 4)}</td>
+                <td className="px-2 tabular-nums">{num(te.mae, 3)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
   );
 }
 

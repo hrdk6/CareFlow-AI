@@ -356,11 +356,12 @@ def get_document_source(ctx: ToolContext, a: SourceArgs) -> ToolResult:
 def _prediction_text(pred, ref: str | None) -> str:
     if pred.status != "ok":
         return f"Not applicable: {pred.reason}"
-    if pred.prediction_type == "readmission_30d":
+    if pred.prediction_type == "prolonged_stay":
         head = (f"Model {pred.model_name} v{pred.model_version} ({pred.model_algorithm}): estimated probability of "
-                f"readmission within 30 days {pred.value:.1%} (risk band '{pred.label}'; model alert threshold "
+                f"a prolonged inpatient stay (>= 5 days) {pred.value:.1%} (risk band '{pred.label}'; model alert threshold "
                 f"{pred.threshold:.1%}; average rate in training data {pred.context['base_rate']:.1%}). "
-                f"Test-set ROC-AUC {pred.context['test_roc_auc']}, PR-AUC {pred.context['test_pr_auc']}.")
+                f"Test-set Accuracy {pred.context['test_accuracy']:.1%}, Precision {pred.context['test_precision']:.1%}, "
+                f"ROC-AUC {pred.context['test_roc_auc']}, PR-AUC {pred.context['test_pr_auc']}.")
     else:
         actual = pred.reference.actual_length_of_stay_days if pred.reference else None
         head = (f"Model {pred.model_name} v{pred.model_version} ({pred.model_algorithm}): estimated length of stay "
@@ -395,7 +396,7 @@ def _predict(ctx: ToolContext, a: PatientArgs, fn, key: str, title: str) -> Tool
 
 
 def predict_readmission_tool(ctx: ToolContext, a: PatientArgs) -> ToolResult:
-    return _predict(ctx, a, predict_readmission, "readmission", "30-day readmission prediction")
+    return _predict(ctx, a, predict_readmission, "readmission", "Prolonged-stay risk prediction")
 
 
 def predict_los_tool(ctx: ToolContext, a: PatientArgs) -> ToolResult:
@@ -465,7 +466,7 @@ TOOLS: dict[str, ToolDef] = {t.name: t for t in [
             "protocols and authorized reports.", SearchArgs, search_documents, (Perm.DOCUMENTS_READ,), "RAG"),
     ToolDef("get_document_source", "Full text of a passage previously returned by search_documents.", SourceArgs,
             get_document_source, (Perm.DOCUMENTS_READ,), "RAG"),
-    ToolDef("predict_readmission", "30-day readmission risk model with SHAP factor attributions.", PatientArgs,
+    ToolDef("predict_readmission", "Prolonged inpatient stay (>= 5 days) risk classification model with SHAP factor attributions.", PatientArgs,
             predict_readmission_tool, (Perm.ML_READ, Perm.PATIENTS_READ_CLINICAL), "ML"),
     ToolDef("predict_length_of_stay", "Length-of-stay model estimate for the current or latest admission.",
             PatientArgs, predict_los_tool, (Perm.ML_READ, Perm.PATIENTS_READ_CLINICAL), "ML"),

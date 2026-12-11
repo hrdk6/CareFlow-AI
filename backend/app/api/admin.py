@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 
 import numpy as np
 from fastapi import APIRouter, Depends, Query, Response
+from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select
 
 from app.api.deps import DB, CurrentUser, policy_for
@@ -252,11 +253,15 @@ def model_cards(db: DB, user: User = Depends(require(Perm.ML_READ))) -> list[Mod
     registry = get_registry()
     active = registry.active_versions()
     cards = []
-    for row in db.scalars(select(ModelVersion).order_by(ModelVersion.model_name, ModelVersion.version)):
-        m = registry.metadata(row.model_name, row.version)
+    for row in db.scalars(
+        select(ModelVersion).where(ModelVersion.is_active.is_(True)).order_by(ModelVersion.model_name, ModelVersion.version)
+    ):
+        try:
+            m = registry.metadata(row.model_name, row.version)
+        except Exception:
+            continue
         extra = {k: m[k] for k in ("threshold", "risk_bands", "calibration", "prediction_interval", "split",
-                                   "selection_metric", "explanation_space", "target", "operating_point",
-                                   "publication_bar", "published_findings") if k in m}
+                                   "selection_metric", "explanation_space", "target") if k in m}
         cards.append(ModelCardOut(model_name=row.model_name, version=row.version, is_active=active.get(row.model_name) == row.version,
                                   task=m["task"], algorithm=m["algorithm"], trained_at=m["trained_at"], dataset=m["dataset"],
                                   features=m["features"], metrics=m["metrics"], candidates=m.get("candidates", []),
@@ -265,6 +270,34 @@ def model_cards(db: DB, user: User = Depends(require(Perm.ML_READ))) -> list[Mod
                                   limitations=m.get("limitations", []), intended_use=m.get("intended_use", ""),
                                   extra=extra))
     return cards
+
+
+@router.get("/ml/datasets/{dataset_id}")
+def inspect_dataset(
+    dataset_id: str,
+    user: User = Depends(require(Perm.ML_READ)),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    search: str | None = Query(None, max_length=64),
+    split: str | None = Query(None, pattern="^(train|validation|test)$"),
+    target: str | None = Query(None, pattern="^(prolonged|standard)$"),
+) -> dict:
+    """Paginated explorer for a training dataset, with column roles, summary stats and split tags."""
+    from app.ml.datasets import query_dataset
+
+    return query_dataset(dataset_id, limit=limit, offset=offset, search=search, split=split, target=target)
+
+
+@router.get("/ml/datasets/{dataset_id}/download")
+def download_dataset(dataset_id: str, user: User = Depends(require(Perm.ML_READ))) -> StreamingResponse:
+    """Download the complete training dataset CSV (all rows)."""
+    from app.ml.datasets import iter_csv_bytes
+
+    return StreamingResponse(
+        iter_csv_bytes(dataset_id),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{dataset_id}.csv"'},
+    )
 
 
 def _load_json(path) -> dict:

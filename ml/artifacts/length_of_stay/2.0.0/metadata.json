@@ -1,0 +1,478 @@
+{
+  "task": "regression",
+  "algorithm": "xgboost",
+  "target": "inpatient length of stay in days (Microsoft 'lengthofstay', range 1-17)",
+  "dataset": {
+    "id": "microsoft_hospital_los",
+    "name": "Microsoft Hospital Length of Stay (LengthOfStay.csv)",
+    "publisher": "Microsoft Machine Learning Server (open-source benchmark)",
+    "license": "MIT",
+    "source_url": "https://github.com/microsoft/r-server-hospital-length-of-stay",
+    "sha256": "6c688ccbadf1d74250047ad6d4160886055ccab5edf07d1e014c40f185b9ddcd",
+    "rows_raw": 100000,
+    "rows_used": 100000,
+    "rows_excluded": {
+      "invalid_gender": 0,
+      "duplicate_rows": 0
+    },
+    "total_columns": 28,
+    "feature_columns": 23
+  },
+  "features": {
+    "set": "hospital_stay_clinical_v2",
+    "numeric": [
+      "rcount",
+      "dialysisrenalendstage",
+      "asthma",
+      "irondef",
+      "pneum",
+      "substancedependence",
+      "psychologicaldisordermajor",
+      "depress",
+      "psychother",
+      "fibrosisandother",
+      "malnutrition",
+      "hemo",
+      "hematocrit",
+      "neutrophils",
+      "sodium",
+      "glucose",
+      "bloodureanitro",
+      "creatinine",
+      "bmi",
+      "pulse",
+      "respiration",
+      "secondarydiagnosisnonicd9"
+    ],
+    "categorical": [
+      "gender"
+    ],
+    "labels": {
+      "rcount": "Prior readmissions (180 days)",
+      "dialysisrenalendstage": "End-stage / advanced renal disease",
+      "asthma": "Asthma",
+      "irondef": "Iron deficiency / anemia",
+      "pneum": "Pneumonia",
+      "substancedependence": "Substance dependence",
+      "psychologicaldisordermajor": "Major psychological disorder",
+      "depress": "Depression",
+      "psychother": "Other psychiatric disorder",
+      "fibrosisandother": "Pulmonary / organ fibrosis",
+      "malnutrition": "Malnutrition / dehydration risk",
+      "hemo": "Hematologic disorder",
+      "hematocrit": "Hemoglobin / hematocrit index (g/dL)",
+      "neutrophils": "Neutrophils / WBC count (10^9/L)",
+      "sodium": "Serum sodium (mmol/L)",
+      "glucose": "Serum glucose (mg/dL)",
+      "bloodureanitro": "Blood urea nitrogen (mg/dL)",
+      "creatinine": "Serum creatinine (mg/dL)",
+      "bmi": "Body mass index (kg/m\u00b2)",
+      "pulse": "Heart rate / pulse (bpm)",
+      "respiration": "Respiration index",
+      "secondarydiagnosisnonicd9": "Secondary diagnosis count",
+      "gender": "Sex"
+    },
+    "catalog": [
+      {
+        "name": "eid",
+        "label": "Encounter ID",
+        "role": "excluded",
+        "dtype": "identifier",
+        "unit": "",
+        "group": "Excluded",
+        "db_source": "Admission.id",
+        "reason": "Row identifier \u2014 carries no clinical signal and must never be fed to a model."
+      },
+      {
+        "name": "vdate",
+        "label": "Admission date",
+        "role": "excluded",
+        "dtype": "date",
+        "unit": "",
+        "group": "Excluded",
+        "db_source": "Admission.admitted_at",
+        "reason": "Excluded with discharge date to prevent date-subtraction target leakage."
+      },
+      {
+        "name": "rcount",
+        "label": "Prior readmissions (180 days)",
+        "role": "feature",
+        "dtype": "numeric",
+        "unit": "0\u20135+",
+        "group": "Utilization",
+        "db_source": "Admissions in prior 180 days (capped at 5)"
+      },
+      {
+        "name": "gender",
+        "label": "Sex",
+        "role": "feature",
+        "dtype": "categorical",
+        "unit": "F / M",
+        "group": "Demographics",
+        "db_source": "Patient.sex"
+      },
+      {
+        "name": "dialysisrenalendstage",
+        "label": "End-stage / advanced renal disease",
+        "role": "feature",
+        "dtype": "binary",
+        "unit": "0 / 1",
+        "group": "Comorbidities",
+        "db_source": "Diagnosis N18.* with low eGFR"
+      },
+      {
+        "name": "asthma",
+        "label": "Asthma",
+        "role": "feature",
+        "dtype": "binary",
+        "unit": "0 / 1",
+        "group": "Comorbidities",
+        "db_source": "Diagnosis J45.*"
+      },
+      {
+        "name": "irondef",
+        "label": "Iron deficiency / anemia",
+        "role": "feature",
+        "dtype": "binary",
+        "unit": "0 / 1",
+        "group": "Comorbidities",
+        "db_source": "Diagnosis D50.* or low HGB (< 11.5 g/dL)"
+      },
+      {
+        "name": "pneum",
+        "label": "Pneumonia",
+        "role": "feature",
+        "dtype": "binary",
+        "unit": "0 / 1",
+        "group": "Comorbidities",
+        "db_source": "Diagnosis J18.*"
+      },
+      {
+        "name": "substancedependence",
+        "label": "Substance dependence",
+        "role": "feature",
+        "dtype": "binary",
+        "unit": "0 / 1",
+        "group": "Comorbidities",
+        "db_source": "Diagnosis F10\u2013F19"
+      },
+      {
+        "name": "psychologicaldisordermajor",
+        "label": "Major psychological disorder",
+        "role": "feature",
+        "dtype": "binary",
+        "unit": "0 / 1",
+        "group": "Comorbidities",
+        "db_source": "Diagnosis F20\u2013F31 / F33"
+      },
+      {
+        "name": "depress",
+        "label": "Depression",
+        "role": "feature",
+        "dtype": "binary",
+        "unit": "0 / 1",
+        "group": "Comorbidities",
+        "db_source": "Diagnosis F32.*"
+      },
+      {
+        "name": "psychother",
+        "label": "Other psychiatric disorder",
+        "role": "feature",
+        "dtype": "binary",
+        "unit": "0 / 1",
+        "group": "Comorbidities",
+        "db_source": "Other F* psychiatric diagnosis"
+      },
+      {
+        "name": "fibrosisandother",
+        "label": "Pulmonary / organ fibrosis",
+        "role": "feature",
+        "dtype": "binary",
+        "unit": "0 / 1",
+        "group": "Comorbidities",
+        "db_source": "Diagnosis J44.* / J84.*"
+      },
+      {
+        "name": "malnutrition",
+        "label": "Malnutrition / dehydration risk",
+        "role": "feature",
+        "dtype": "binary",
+        "unit": "0 / 1",
+        "group": "Comorbidities",
+        "db_source": "Diagnosis E40\u2013E46 / E86.0"
+      },
+      {
+        "name": "hemo",
+        "label": "Hematologic disorder",
+        "role": "feature",
+        "dtype": "binary",
+        "unit": "0 / 1",
+        "group": "Comorbidities",
+        "db_source": "Diagnosis D55\u2013D77"
+      },
+      {
+        "name": "hematocrit",
+        "label": "Hemoglobin / hematocrit index",
+        "role": "feature",
+        "dtype": "numeric",
+        "unit": "g/dL",
+        "group": "Laboratory",
+        "db_source": "LabReport (HGB)"
+      },
+      {
+        "name": "neutrophils",
+        "label": "Neutrophils / WBC count",
+        "role": "feature",
+        "dtype": "numeric",
+        "unit": "10^9/L",
+        "group": "Laboratory",
+        "db_source": "LabReport (WBC)"
+      },
+      {
+        "name": "sodium",
+        "label": "Serum sodium",
+        "role": "feature",
+        "dtype": "numeric",
+        "unit": "mmol/L",
+        "group": "Laboratory",
+        "db_source": "LabReport (NA)"
+      },
+      {
+        "name": "glucose",
+        "label": "Serum glucose",
+        "role": "feature",
+        "dtype": "numeric",
+        "unit": "mg/dL",
+        "group": "Laboratory",
+        "db_source": "LabReport (GLU)"
+      },
+      {
+        "name": "bloodureanitro",
+        "label": "Blood urea nitrogen (BUN)",
+        "role": "feature",
+        "dtype": "numeric",
+        "unit": "mg/dL",
+        "group": "Laboratory",
+        "db_source": "LabReport (BUN; median-imputed if absent)"
+      },
+      {
+        "name": "creatinine",
+        "label": "Serum creatinine",
+        "role": "feature",
+        "dtype": "numeric",
+        "unit": "mg/dL",
+        "group": "Laboratory",
+        "db_source": "LabReport (CREAT)"
+      },
+      {
+        "name": "bmi",
+        "label": "Body mass index (BMI)",
+        "role": "feature",
+        "dtype": "numeric",
+        "unit": "kg/m\u00b2",
+        "group": "Vitals & Complexity",
+        "db_source": "Median-imputed (not stored on Patient)"
+      },
+      {
+        "name": "pulse",
+        "label": "Heart rate / pulse",
+        "role": "feature",
+        "dtype": "numeric",
+        "unit": "bpm",
+        "group": "Vitals & Complexity",
+        "db_source": "VitalSigns.heart_rate"
+      },
+      {
+        "name": "respiration",
+        "label": "Respiration index",
+        "role": "feature",
+        "dtype": "numeric",
+        "unit": "index",
+        "group": "Vitals & Complexity",
+        "db_source": "VitalSigns.respiratory_rate (scaled)"
+      },
+      {
+        "name": "secondarydiagnosisnonicd9",
+        "label": "Secondary diagnosis count",
+        "role": "feature",
+        "dtype": "numeric",
+        "unit": "count",
+        "group": "Vitals & Complexity",
+        "db_source": "Count of active / admission secondary diagnoses"
+      },
+      {
+        "name": "discharged",
+        "label": "Discharge date",
+        "role": "excluded",
+        "dtype": "date",
+        "unit": "",
+        "group": "Excluded",
+        "db_source": "Admission.discharged_at",
+        "reason": "Direct target leakage: discharged \u2212 vdate equals lengthofstay exactly."
+      },
+      {
+        "name": "facid",
+        "label": "Facility ID (A\u2013E)",
+        "role": "excluded",
+        "dtype": "categorical",
+        "unit": "A / B / C / D / E",
+        "group": "Excluded",
+        "db_source": "Not used (hospital-specific site code)",
+        "reason": "Site-specific ID excluded so models generalize across hospitals (portability ablation \u0394R\u00b2 = 0.0008)."
+      },
+      {
+        "name": "lengthofstay",
+        "label": "Length of stay (target)",
+        "role": "target",
+        "dtype": "numeric",
+        "unit": "days (1\u201317)",
+        "group": "Target",
+        "db_source": "Admission.length_of_stay_days",
+        "reason": "Regression target (days); classification target is lengthofstay >= 5 days (prolonged stay)."
+      }
+    ]
+  },
+  "split": {
+    "method": "stratified 70/15/15 (zero duplicate rows)",
+    "train": 70000,
+    "validation": 15000,
+    "test": 15000,
+    "seed": 42
+  },
+  "selection_metric": "validation MAE",
+  "prediction_interval": {
+    "lower_residual": -0.65,
+    "upper_residual": 0.449,
+    "coverage_target": 0.8,
+    "test_coverage": 0.793
+  },
+  "metrics": {
+    "test": {
+      "n": 15000,
+      "mae": 0.3301,
+      "rmse": 0.4368,
+      "r2": 0.9659
+    },
+    "baseline_test": {
+      "n": 15000,
+      "mae": 1.9097,
+      "rmse": 2.3645,
+      "r2": -0.0001
+    },
+    "baseline_validation": {
+      "n": 15000,
+      "mae": 1.9133,
+      "rmse": 2.36,
+      "r2": -0.0
+    }
+  },
+  "candidates": [
+    {
+      "candidate": "ridge",
+      "fit_seconds": 0.1,
+      "validation": {
+        "n": 15000,
+        "mae": 0.9004,
+        "rmse": 1.1838,
+        "r2": 0.7484
+      },
+      "test": {
+        "n": 15000,
+        "mae": 0.9053,
+        "rmse": 1.1913,
+        "r2": 0.7461
+      }
+    },
+    {
+      "candidate": "random_forest",
+      "fit_seconds": 9.6,
+      "validation": {
+        "n": 15000,
+        "mae": 0.4106,
+        "rmse": 0.6639,
+        "r2": 0.9209
+      },
+      "test": {
+        "n": 15000,
+        "mae": 0.4183,
+        "rmse": 0.6798,
+        "r2": 0.9173
+      }
+    },
+    {
+      "candidate": "xgboost",
+      "fit_seconds": 1.8,
+      "validation": {
+        "n": 15000,
+        "mae": 0.3265,
+        "rmse": 0.4315,
+        "r2": 0.9666
+      },
+      "test": {
+        "n": 15000,
+        "mae": 0.3301,
+        "rmse": 0.4368,
+        "r2": 0.9659
+      }
+    }
+  ],
+  "global_importance": {
+    "rcount": 1.49215,
+    "psychologicaldisordermajor": 0.41553,
+    "hematocrit": 0.29504,
+    "creatinine": 0.28437,
+    "bmi": 0.28365,
+    "pulse": 0.27754,
+    "glucose": 0.27614,
+    "sodium": 0.27272,
+    "respiration": 0.2524,
+    "neutrophils": 0.14405,
+    "hemo": 0.13467,
+    "irondef": 0.12106,
+    "bloodureanitro": 0.09843,
+    "substancedependence": 0.09546,
+    "asthma": 0.05742,
+    "pneum": 0.05105,
+    "psychother": 0.04819,
+    "malnutrition": 0.04279,
+    "dialysisrenalendstage": 0.042,
+    "depress": 0.03923,
+    "fibrosisandother": 0.00616,
+    "secondarydiagnosisnonicd9": 0.00357,
+    "gender": 0.00157
+  },
+  "leakage_ablation": {
+    "admission_time_features_test": {
+      "n": 15000,
+      "mae": 0.3301,
+      "rmse": 0.4368,
+      "r2": 0.9659
+    },
+    "with_date_leakage_test": {
+      "n": 15000,
+      "mae": 0.0087,
+      "rmse": 0.0184,
+      "r2": 0.9999
+    },
+    "extra_features": [
+      "vdate",
+      "discharged (discharged \u2212 vdate)"
+    ],
+    "note": "Admission and discharge dates (vdate, discharged) are strictly excluded because discharged \u2212 vdate equals lengthofstay (trivial target leakage). Facility ID (facid) and encounter ID (eid) are also excluded so predictions transfer across hospitals."
+  },
+  "intended_use": "Operational estimate of inpatient stay duration at admission for bed planning and discharge coordination. Decision support only; not a clinical judgement.",
+  "limitations": [
+    "Trained on the public Microsoft Hospital Length of Stay benchmark (100,000 synthetic hospital encounters, stays 1-17 days).",
+    "Features not captured in CareFlow (e.g., BMI, BUN) are median-imputed inside the pipeline.",
+    "SHAP attributions describe the model's behaviour, not causal clinical effects."
+  ],
+  "model_name": "length_of_stay",
+  "version": "2.0.0",
+  "trained_at": "2026-12-11T19:25:20+00:00",
+  "environment": {
+    "python": "3.12.12",
+    "sklearn": "1.9.1",
+    "xgboost": "3.4.1",
+    "numpy": "2.5.3"
+  }
+}

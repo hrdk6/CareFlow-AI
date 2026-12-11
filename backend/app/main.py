@@ -11,7 +11,7 @@ from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from sqlalchemy import text
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app.api import admin, ai, auth, clinical, discharge, documents, fhir, imaging, patients, scheduling, vitals
+from app.api import admin, ai, auth, clinical, discharge, documents, fhir, patients, scheduling, vitals
 from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.logging import configure_logging, request_id_var
@@ -117,7 +117,7 @@ def create_app() -> FastAPI:
         logger.exception("unhandled error")
         return _error(request, 500, "internal_error", "An unexpected error occurred. Quote the request id when reporting it.")
 
-    for module in (auth, patients, scheduling, clinical, vitals, imaging, discharge, documents, ai,
+    for module in (auth, patients, scheduling, clinical, vitals, discharge, documents, ai,
                    admin, fhir):
         app.include_router(module.router)
 

@@ -41,10 +41,10 @@ def build_timeline(db: Session, patient_id: int, *, since: date | None = None,
                 source_type="admission", source_id=a.id))
 
     for r in db.scalars(select(MedicalRecord).where(MedicalRecord.patient_id == patient_id)):
-        category = {"emergency": "emergency", "radiology_report": "imaging"}.get(r.record_type, "visit")
+        category = "emergency" if r.record_type == "emergency" else "visit"
         title = {"discharge_summary": "Discharge summary", "follow_up": "Follow-up visit",
                  "consultation": "Consultation", "progress_note": "Progress note",
-                 "emergency": "Emergency assessment", "radiology_report": "Radiology report"}.get(
+                 "emergency": "Emergency assessment"}.get(
                      r.record_type, r.record_type.replace("_", " ").capitalize())
         events.append(TimelineEvent(
             id=f"record:{r.id}", at=_at(r.visit_date), category=category,

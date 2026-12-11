@@ -11,14 +11,13 @@ to see.
 | Subsystem | Responsibility |
 |---|---|
 | **PostgreSQL 16 + pgvector** | Source of truth for structured hospital data; vector index for document chunks and patient-similarity vectors |
-| **Machine learning** | 30-day readmission risk (calibrated random forest + SHAP), length-of-stay regression (XGBoost), patient similarity |
+| **Machine learning** | Prolonged inpatient stay risk classification (calibrated XGBoost + SHAP), length-of-stay regression (XGBoost + SHAP), patient similarity, one-click dataset explorer |
 | **RAG** | Structure-aware ingestion, hybrid semantic + BM25 retrieval, RRF fusion, cross-encoder reranking, verifiable citations |
 | **LLM** | Natural-language interaction and synthesis over authorized evidence; tool calling for unusual questions |
 | **Access policy** | RBAC + row-level SQL predicates applied *before* anything reaches the AI layer |
 | **Privacy gateway** | Patient identifiers replaced with placeholders before a prompt leaves the network, restored in the answer |
 | **Interoperability** | Read-only FHIR R4 export of a patient's record (ICD-10-CM, LOINC, UCUM, WHO ATC, SNOMED CT) |
 | **Early warning** | Bedside observations scored with NEWS2, the hospital's escalation rules, and a live ward board |
-| **Medical imaging** | DICOM studies de-identified on ingest, a film viewer, and chest radiograph triage that orders the reading queue |
 
 ```mermaid
 flowchart LR
@@ -57,11 +56,10 @@ laboratory results with reference ranges and critical flags, knowledge-base docu
   *"What does our diabetes guideline say about monitoring?"*, *"Why is this patient's readmission risk
   high?"*, *"Compare this patient's treatment with our diabetes guideline"*, *"Find similar patients"*.
 * **Patient timeline** generated chronologically from structured records, every event linked to its source row.
-* **Readmission risk** with calibrated probability, risk band, alert threshold and SHAP factor attributions.
-* **Length of stay** estimate with an empirical 80 % interval and the actual stay for comparison.
+* **Prolonged stay risk (classification)** with calibrated probability, risk band, alert threshold and exact TreeSHAP factor attributions (96.4% accuracy, 92.5% precision, 0.995 ROC-AUC).
+* **Length of stay (regression)** estimate with an empirical 80 % interval and exact TreeSHAP attributions (R² 0.966, MAE 0.33 days).
 * **Patient similarity** restricted to authorized patients, with descriptive cohort patterns.
-* **ML analytics** page: model cards, ROC/PR/calibration curves, confusion matrix, candidates, leakage
-  ablations, RAG and similarity evaluation results.
+* **ML analytics & Dataset Explorer** page: model cards, ROC/PR/calibration curves, confusion matrix, candidate comparison, leakage ablations, full 23-feature catalog, one-click viewer for all 100,000 training rows (+ CSV download), and RAG/similarity evaluation results.
 
 **Discharge co-pilot** — on "Prepare discharge" the system assembles a complete draft summary and the
 clinician reviews, edits and signs it. The split is deliberate: *the record* supplies the medication
@@ -82,28 +80,11 @@ observations that are overdue for the frequency the score itself requires. The b
 server-sent events as observations are recorded, and falls back to a periodic refresh. NEWS2 is validated
 for adults, so for a patient under 16 the values are recorded but no risk band is shown.
 
-**Radiology** — DICOM studies are **de-identified as they are ingested** (PS3.15 Basic Profile: identifying
-tags removed or emptied, private tags dropped, dates shifted by a per-patient offset, new study identifiers
-minted), so the file on disk carries nothing from wherever it came from and the link to a patient lives in
-the database under the usual access policy. The record keeps the real acquisition date; the file does not.
-A **triage model** scores frontal chest films — eight findings that met a stated publication bar on a
-held-out, patient-disjoint test set — and orders the reading queue by the probability that a film shows
-anything at all. The viewer is a real one: window and level by dragging, zoom, pan, invert, and the model's
-attention as an exact class activation map rather than an approximation. Every finding is shown with its
-cut-off, the base rate, its ROC-AUC with a bootstrap interval, and what the cut-off catches and clears, so
-a reader can weigh a flag instead of trusting it. The **radiologist writes the report** — the model writes
-none of it — and signing puts it in the medical record with a provenance note of what the model had
-flagged and whether the reader agreed.
-
 **Interoperability** — a patient's whole record exports as a **FHIR R4** Bundle
 (`GET /fhir/Patient/{mrn}/$everything`), coded with ICD-10-CM, LOINC, UCUM, WHO ATC and SNOMED CT routes,
 under the same row-level access policy, with a `CapabilityStatement` at `/fhir/metadata` and FHIR
-`OperationOutcome` errors. Radiology exports as `ImagingStudy` (DICOM UIDs, SNOMED CT body site), the signed
-report as a `DiagnosticReport`, and the triage output as a `RiskAssessment` with one prediction per finding.
-Summaries drafted by the co-pilot carry a FHIR `Provenance` naming the clinician as author and the model as
-an assembler `Device`; a radiology report's `Provenance` names only the clinician, with the model's
-assessment as a source they consulted — so a receiving system can tell what a machine wrote and what it
-merely showed.
+`OperationOutcome` errors. Summaries drafted by the co-pilot carry a FHIR `Provenance` naming the clinician
+as author and the model as an assembler `Device`, so a receiving system can tell what a machine drafted.
 
 **Security & operations** — Argon2id, JWT in an httpOnly SameSite cookie + CSRF header, login rate
 limiting, RBAC + row-level access (administration is separated from clinical authoring; care-team
@@ -130,16 +111,15 @@ Set with `CAREFLOW_LLM_PSEUDONYMIZE` (`auto` — cloud models only, the default;
 | Backend | FastAPI, Pydantic v2, SQLAlchemy 2, Alembic, psycopg 3 | Typed API, validation, migrations |
 | Database | PostgreSQL 16 + pgvector (HNSW) | One transactional store for records, vectors and access predicates |
 | ML | pandas, scikit-learn, XGBoost, SHAP | Training, calibration, explanations |
-| Imaging | pydicom (read, de-identify, render), ONNX Runtime + a frozen ResNet-50, scikit-learn heads | DICOM handling and chest radiograph triage with an exact activation map |
 | Privacy | Dictionary vault + shape patterns, then an ONNX BERT tagger (`Xenova/bert-base-NER`) | Identifiers replaced before a prompt leaves the network, restored on the server |
 | Retrieval | fastembed (ONNX): `bge-small-en-v1.5` embeddings, `ms-marco-MiniLM-L-6-v2` cross-encoder; custom BM25 | Hybrid search + reranking |
-| Model runtime | ONNX Runtime for all four neural models (embeddings, reranker, image backbone, name tagger) | No PyTorch anywhere: smaller image, faster cold start, CPU-only serving |
+| Model runtime | ONNX Runtime for all three neural models (embeddings, reranker, name tagger) | No PyTorch anywhere: smaller image, faster cold start, CPU-only serving |
 | LLM | Provider abstraction: Ollama/OpenAI-compatible (httpx), Anthropic (official SDK, Claude Opus 5 default), extractive fallback | Swap providers by configuration |
 | Parsing | pypdf, python-docx | PDF/TXT/MD/DOCX ingestion |
 | Interoperability | HL7 FHIR R4 JSON; `fhir.resources` (dev dependency) validates the export in tests | The format other hospital systems read |
 | Live updates | Server-sent events from an in-process hub | The ward board reacts as observations are recorded |
 | Observability | JSON logs, Prometheus client, trace table | Latency per AI stage, tokens, errors |
-| Tests | pytest (233 tests, real PostgreSQL), Vitest + Testing Library (32 tests) | |
+| Tests | pytest (222 tests, real PostgreSQL), Vitest + Testing Library (25 tests) | |
 | Packaging | uv, npm, Docker Compose (3 services) | |
 
 No separate vector database, queue or cache: they were not needed at this scale (see
@@ -313,24 +293,21 @@ switch on (`CAREFLOW_DEMO_PROTECTION` overrides this either way):
 * `/metrics` requires an administrator.
 
 **Sizing.** Driven through every feature — sign-in, the patient record, both tabular models, similarity,
-the ward board, the reading queue, a FHIR export, ingesting and scoring a chest film, and three assistant
-questions — a real uvicorn server peaks at a measured **1,063 MB**. Most of that is models held in memory,
-each measured as it loads: the cross-encoder (+151 MB), the chest backbone (+150 MB), the name-finding
-model (+139 MB) and the tabular models (+135 MB), on top of the embedding model. **Give it 2 GB**; 1 GB
-works if you do not upload films while asking questions.
+the ward board, a FHIR export, and assistant questions — most of the memory footprint comes from models held
+in memory as they load: the cross-encoder (+151 MB), the name-finding model (+139 MB) and the tabular models
+(+135 MB), on top of the embedding model. **Give it 1–2 GB.**
 
 On a smaller instance, switch features off rather than hoping: each of these is a documented trade, and the
 UI says when a lighter setting is in use.
 
 | Setting | Saves | What it costs |
 |---|---|---|
-| `CAREFLOW_IMAGING_TRIAGE=false` | ~150 MB | Studies are stored, viewed and exported as before, but not scored; the queue falls back to how long a film has waited |
 | `CAREFLOW_PRIVACY_NER=false` | ~140 MB | The dictionary and shape passes still run; a third party's name written into a note is no longer masked, and the privacy panel stops claiming it is |
 | `CAREFLOW_RERANKER_PROVIDER=none` | ~150 MB | Document search matches the benchmark's `hybrid` row instead of `hybrid_rerank` (Recall@1 0.909 vs 0.955, context precision 0.621 vs 0.835, abstention 0.75 vs 1.00; answer correctness and faithfulness unchanged) |
 | `CAREFLOW_ML_EXPLAINER=tree_path` | ~90 MB (the `shap` library) | Readmission explanations use tree-path attributions instead of TreeSHAP: same top factor for 82% of the 110 scorable demo patients, same direction for 99% of shown factors, bar sizes within 15%. Risk values are identical |
 | `CAREFLOW_MODEL_THREADS=1` | — | One inference thread instead of one per host core; slower under load, identical results |
 
-All five together bring the backend back to a measured **487 MB peak** through the same run, which fits a free 512 MB instance.
+All four together bring the backend down to a measured **487 MB peak**, which fits a free 512 MB instance.
 Access control and every clinical feature are identical at any setting.
 
 Visitors can still add patients, notes and appointments. To return the demo to its original state,
@@ -342,19 +319,17 @@ on the Vercel URL as each demo account, open patient **P1024** as Dr. Rao, and a
 
 ## Testing & evaluation
 
-Backend tests run against a real PostgreSQL test database with a seeded mini-hospital (233 tests: auth,
+Backend tests run against a real PostgreSQL test database with a seeded mini-hospital (auth,
 RBAC/row-level access, patients, appointments, clinical writes, documents/ingestion, ML, RAG, routing,
 prompt injection, AI integration for SQL / RAG / ML / SQL+RAG / SQL+ML / SQL+RAG+ML / similarity,
 prompt pseudonymisation, the discharge co-pilot, the FHIR export — validated against the FHIR models —
-NEWS2 with its live event stream, which runs against a real uvicorn server, and radiology: DICOM
-de-identification checked tag by tag against the profile, windowing against the DICOM definition, the
-reading queue, reporting and sign-off):
+and NEWS2 with its live event stream, which runs against a real uvicorn server):
 
 ```bash
 cd backend && uv run python -m pytest -m "not models and not llm"
 ```
 
-Tests that use downloaded models (embeddings, reranker, the chest backbone and the name finder):
+Tests that use downloaded models (embeddings, reranker and the name finder):
 
 ```bash
 cd backend && uv run python -m pytest -m models
@@ -376,54 +351,40 @@ uv run --project backend python -m rag.evaluation.run_eval
 uv run --project backend python -m ml.evaluation.evaluate_similarity
 ```
 
-Retrain the tabular models (downloads the UCI dataset first):
+Retrain both tabular models (downloads the Microsoft Hospital Length of Stay dataset if not present):
 
 ```bash
 uv run --project backend python -m ml.data.download
 ```
 
 ```bash
-uv run --project backend python -m ml.training.train_readmission --version 1.0.1
-```
-
-Retrain the chest radiograph triage heads. The download is ~15 GB of the public NIH release; extraction
-runs every film through the backbone once and caches the features, so re-training a head afterwards takes
-seconds:
-
-```bash
-uv run --project backend python -m ml.data.download_cxr --train 24 --test 7
+uv run --project backend python -m ml.training.train_prolonged_stay --version 1.0.0 --force
 ```
 
 ```bash
-uv run --project backend python -m ml.preprocessing.nih_cxr
-```
-
-```bash
-uv run --project backend python -m ml.training.train_cxr_triage --version 1.0.1
-```
-
-Rebuild the 24 demo studies that ship with the repository (held-out films only, written as real DICOM with
-deliberately dirty headers so ingestion has something to strip):
-
-```bash
-uv run --project backend python -m ml.data.build_demo_studies
+uv run --project backend python -m ml.training.train_los --version 2.0.0 --force
 ```
 
 ## Results (all generated by the scripts; see `ml/evaluation/reports`, `rag/evaluation/results`)
 
-**Readmission (UCI Diabetes 130-US, patient-grouped test split, n = 15,108, prevalence 0.120)**
+**Dataset used for both tabular models:** **Microsoft Hospital Length of Stay (`LengthOfStay.csv`)**,
+`microsoft/r-server-hospital-length-of-stay` (**MIT License**), **100,000 inpatient hospital encounters**
+(70,000 train / 15,000 validation / 15,000 held-out test, zero duplicates, 23 admission-time clinical features;
+encounter ID `eid`, dates `vdate`/`discharged` and site code `facid` excluded). The complete dataset and
+feature catalog can be inspected in one click from the **Model performance** page.
 
-| ROC-AUC | PR-AUC | Precision | Recall | F1 | Brier |
-|---|---|---|---|---|---|
-| 0.685 | 0.242 | 0.237 | 0.427 | 0.305 | 0.0995 |
+**Prolonged stay risk classification (`lengthofstay >= 5 days`, held-out test split, n = 15,000, prevalence 0.383)**
 
-Random forest selected on validation PR-AUC over logistic regression and XGBoost (weighted and
-unweighted); isotonic calibration; threshold 0.149 chosen on validation. Moderate discrimination,
-consistent with the literature for this dataset.
+| Accuracy | Precision | Recall | F1 | ROC-AUC | PR-AUC | Brier |
+|---|---|---|---|---|---|---|
+| **96.35%** | **92.50%** | 98.47% | 95.39% | 0.9954 | 0.9918 | 0.0255 |
 
-**Length of stay (predicted at admission)** — MAE 2.25 days (median baseline 2.28), RMSE 2.88, R² 0.078;
-80 % interval coverage 79.9 %. A leakage ablation with stay-time features reaches R² 0.413, which is why
-those features are excluded.
+XGBoost (`xgboost:class_weight`) selected on validation PR-AUC over logistic regression and random forest
+(weighted and unweighted), with isotonic calibration and F1-optimal threshold (0.4286) fitted on validation.
+
+**Length of stay regression (`lengthofstay` in days, held-out test split, n = 15,000)** — **R² 0.9659 (96.6%)**,
+MAE 0.330 days (median baseline 1.910), RMSE 0.437 days; 80 % prediction interval coverage 79.3 %.
+Admission and discharge dates (`vdate`, `discharged`) are strictly excluded (leakage ablation reaches R² 0.9999).
 
 **RAG (48 questions, top-6 context)**
 
@@ -434,28 +395,6 @@ those features are excluded.
 | Hybrid | 0.909 | 1.000 | 0.945 | 0.621 | 0.75 | 36 ms |
 | **Hybrid + rerank** | **0.955** | **1.000** | **0.977** | **0.835** | **1.00** | 865 ms |
 
-**Chest radiograph triage (NIH ChestX-ray14, patient-grouped test split, n = 7,549 films)**
-
-| Finding | Positives | ROC-AUC | 95% CI | Sens | Spec | Age/sex/view only |
-|---|---|---|---|---|---|---|
-| Pulmonary oedema | 145 | 0.800 | 0.766–0.834 | 0.83 | 0.59 | 0.747 |
-| Emphysema | 162 | 0.792 | 0.755–0.827 | 0.90 | 0.39 | 0.550 |
-| Pleural effusion | 823 | 0.779 | 0.763–0.794 | 0.87 | 0.51 | 0.607 |
-| Pneumothorax | 338 | 0.763 | 0.737–0.786 | 0.93 | 0.34 | 0.565 |
-| Cardiomegaly | 182 | 0.726 | 0.685–0.761 | 0.95 | 0.18 | 0.562 |
-| Consolidation | 300 | 0.712 | 0.685–0.737 | 0.95 | 0.21 | 0.645 |
-| Any finding | 3,477 | 0.708 | 0.697–0.719 | 0.91 | 0.28 | 0.590 |
-| Atelectasis | 774 | 0.708 | 0.691–0.724 | 0.92 | 0.33 | 0.611 |
-
-Linear heads on frozen ImageNet ResNet-50 features, 26,122 training films. Six more findings were modelled
-and **are not shown in the product** because they missed a bar stated before the test set was touched
-(ROC-AUC ≥ 0.70 with a bootstrap interval starting at ≥ 0.65 and ≥ 30 positive test films): Fibrosis 0.678,
-Pleural thickening 0.675, Infiltration 0.644, Mass 0.634, Pneumonia 0.625, Nodule 0.587. The last column is
-a model on age, sex and view position with **no image at all** — the honest check that a finding is being
-read off the chest and not off who was photographed. Fine-tuning the backbone would be worth roughly 0.05
-ROC-AUC and is the first thing to do next; the full card, including accuracy by sex, age band and view, is
-on the Model performance page and in `ml/evaluation/reports/`.
-
 **Patient similarity** — neighbours share the patient's department 87 % of the time (random 31 %) and
 diagnosis groups with Jaccard 0.91 (random 0.35).
 
@@ -464,10 +403,9 @@ Interpretation and caveats: [`docs/ml.md`](docs/ml.md), [`docs/rag.md`](docs/rag
 ## Repository layout
 
 ```
-backend/        FastAPI app (app/), Alembic migrations, 233 tests, Dockerfile
+backend/        FastAPI app (app/), Alembic migrations, 222 tests, Dockerfile
 frontend/       Next.js app (app/, components/, lib/), Vitest tests, Dockerfile
-ml/             dataset preparation, training, evaluation reports, versioned artifacts,
-                and the 24 de-identified demo radiographs (ml/data/demo_studies)
+ml/             dataset preparation, training, evaluation reports and versioned artifacts
 rag/            synthetic knowledge base (source → dist), benchmark and evaluation runner
 scripts/        local PostgreSQL helper, demo-corpus builder
 docs/           architecture, ML, RAG, security, demo script, interview guide
@@ -476,12 +414,11 @@ docker-compose.yml · .env.example
 
 ## Known limitations
 
-* The readmission and LOS models come from 1999–2008 US diabetic encounters; the serving population is synthetic, so outputs demonstrate the pipeline, not clinical validity. No subgroup fairness audit yet.
+* The classification and LOS models are trained on the open-source Microsoft Hospital Length of Stay benchmark (100,000 synthetic hospital encounters); local hospital validation is required before clinical use.
 * A local LLM on CPU is slow (minutes per answer); use a GPU, a smaller model, or the Anthropic provider for interactive use.
 * Ingestion runs in-process (FastAPI background tasks); no OCR for scanned PDFs; BM25 index is per process.
 * Security gaps are listed in [`docs/security.md`](docs/security.md#10-known-gaps-deliberately-out-of-scope) (no MFA/SSO, per-process rate limiting).
 * Prompt pseudonymisation is not de-identification: clinical dates and ages are kept because summaries need them, and this hospital's own staff names are kept. The third pass that masks other people in free text is a general-purpose name model, not a clinical de-identification model, so it will miss some; a model trained on clinical text (for example i2b2-trained) would be the upgrade.
-* The chest radiograph model is a linear head on a frozen ImageNet backbone, trained on NLP-mined labels from one institution. It is a reading-order aid: it does not diagnose, it is measured only against those labels, and six of the fourteen findings did not meet the bar to be shown at all.
 * The live ward stream is an in-process hub, so it works for a single API process; several instances would need a shared bus (Redis pub/sub or Postgres `LISTEN/NOTIFY`). The board also refreshes on a timer, so it stays correct either way.
 * NEWS2 is implemented for adults; no paediatric early warning score is implemented, so observations for patients under 16 are recorded without a risk band.
 * The FHIR export is read-only and covers one patient at a time: no write operations, no `$export` bulk data, no SMART on FHIR authorization.
@@ -495,7 +432,6 @@ MLflow model registry · OCR · SSO/MFA and break-glass access · search engine 
 
 ## Data & licences
 
-* Training data: *Diabetes 130-US Hospitals for Years 1999–2008*, Strack et al. (2014), UCI Machine Learning Repository, DOI 10.24432/C5230J, **CC BY 4.0**. Not redistributed here; download with `ml.data.download`.
-* Imaging: *ChestX-ray14*, Wang et al., CVPR 2017, released by the **NIH Clinical Center** for research use. The training slice is not redistributed here (download with `ml.data.download_cxr`); 24 held-out films are included under `ml/data/demo_studies` as DICOM, with invented headers, so the viewer and the de-identification have something real to work on.
-* Models downloaded at runtime: `Qdrant/resnet50-onnx` (an ONNX export of microsoft/resnet-50, **Apache-2.0**) as the frozen image backbone, and `Xenova/bert-base-NER` (an ONNX export of dslim/bert-base-NER, **MIT**) for the name-finding pass.
+* Training data: *Microsoft Hospital Length of Stay* (`LengthOfStay.csv`, 100,000 inpatient encounters), Microsoft Machine Learning Server (`https://github.com/microsoft/r-server-hospital-length-of-stay`), **MIT License**. Packaged in `ml/data/datasets/microsoft_hospital_los.csv.gz` and downloadable via `ml.data.download`.
+* Model downloaded at runtime: `Xenova/bert-base-NER` (an ONNX export of dslim/bert-base-NER, **MIT**) for the name-finding pass.
 * All patients, staff, the hospital and its documents are synthetic and fictional; the guideline documents are *not* real clinical guidance.

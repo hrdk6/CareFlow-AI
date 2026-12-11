@@ -13,7 +13,6 @@ and one Next.js frontend. Each subsystem has a single responsibility:
 | **Privacy gateway** (`app/privacy`) | Replace patient identifiers with placeholders before a prompt leaves the network; restore them in the answer and in tool arguments | Decide access; alter clinical values |
 | **Clinical rules** (`app/services/news2.py`, `discharge.py`) | Scores and policy checks computed in code (NEWS2, discharge screening, medication reconciliation) | Ask a model what the rule says |
 | **Interoperability** (`app/interop`) | Map the record to FHIR R4 resources for export | Widen what the caller may read |
-| **Imaging** (`app/imaging`) | Read and de-identify DICOM, render films, score chest radiographs and localise what scored | Diagnose, or write a report |
 
 ## 1. System context
 
@@ -35,7 +34,7 @@ session cookie can be `httpOnly` + `SameSite=Strict` and no token ever lives in 
 
 ```
 backend/app/
-  api/            HTTP routers (thin): auth, patients, scheduling, clinical, vitals, imaging, discharge,
+  api/            HTTP routers (thin): auth, patients, scheduling, clinical, vitals, discharge,
                   documents, ai, admin, fhir
   auth/           rbac.py (roles/permissions) · access.py (row-level SQL predicates) · dependencies.py
   audit/          audit log writer (own session: survives rolled-back requests)
@@ -46,7 +45,6 @@ backend/app/
                   vitals (recording + ward board), discharge (the co-pilot), policy_refs (link a check to its
                   policy section), events (in-process hub behind the server-sent-event stream)
   privacy/        pseudonymisation vault, the provider wrapper that applies it, and the name-finding pass
-  imaging/        DICOM reading and de-identification, the frozen backbone, chest radiograph triage
   interop/        FHIR R4 resource mapping (ICD-10-CM, LOINC, UCUM, WHO ATC, SNOMED CT)
   ml/             feature_contract · features (DB→features) · registry · service (inference) · explain (SHAP) · similarity
   rag/            parsing · chunking · embeddings · bm25 · retrieval (hybrid) · reranking · ingestion · injection
@@ -90,12 +88,9 @@ erDiagram
     USERS ||--o{ AI_QUERY_TRACES : asked
 ```
 
-27 tables (`vital_signs` holds bedside observations with their NEWS2 score; `ai_drafts` holds a co-pilot
+25 tables (`vital_signs` holds bedside observations with their NEWS2 score; `ai_drafts` holds a co-pilot
 draft until a clinician signs it, after which `medical_records.ai_provenance` records who signed, which
-model drafted, how much was edited and what each `[R#]`/`[S#]` marker in the text refers to;
-`imaging_studies` holds one de-identified DICOM study each, with what was stripped from it and a link to
-the triage prediction in `ml_predictions`, and `imaging_reports` holds the radiologist's report until they
-sign it into `medical_records`). Enumerations are
+model drafted, how much was edited and what each `[R#]`/`[S#]` marker in the text refers to). Enumerations are
 `VARCHAR + CHECK` constraints (migration-friendly); timestamps are timezone-aware; foreign keys use
 explicit `ON DELETE` behaviour; indexes cover every access path used by the API (patient/date composites,
 statuses, HNSW indexes for both vector columns, and a **partial unique index** preventing a doctor from
@@ -227,48 +222,6 @@ decides what the caller sees, errors are `OperationOutcome`, and tests validate 
 `fhir.resources` models, check that every reference resolves inside the bundle, and check the codes for
 elements whose bindings are required.
 
-## 4e. Imaging: DICOM, triage and the reading queue
-
-```mermaid
-flowchart TB
-    U[DICOM arrives] --> D[Strip identity: PS3.15 Basic Profile<br/>tags removed or emptied, private tags dropped,<br/>dates shifted, new UIDs minted]
-    D --> S[(DICOM in storage<br/>no identifier from the sender)]
-    D --> R[(imaging_studies<br/>the only link to a patient,<br/>behind the access policy)]
-    D --> P[Pixels]
-    P --> B[Frozen ResNet-50 backbone<br/>pooled features + spatial map]
-    B --> H[Linear head per published finding<br/>+ calibration]
-    B --> C[Class activation map<br/>exact, same weights as the score]
-    H --> M[(ml_predictions: cxr_triage)]
-    C --> M
-    M --> Q[Reading queue, worst first]
-    Q --> V[Viewer: window/level, zoom, attention overlay]
-    V --> W[Radiologist writes the report]
-    W --> G{Signed?}
-    G -->|no| DR[(imaging_reports: draft)]
-    G -->|yes| REC[medical_records + provenance:<br/>what the model flagged, whether the reader agreed]
-```
-
-Three decisions carry this subsystem:
-
-**De-identify on the way in, not on the way out.** A DICOM file's header is the classic imaging leak, so
-the file written to storage keeps the pixels and the clinically meaningful tags (sex, age, view, body part,
-window values) and nothing that identifies anyone. The **record** keeps the real acquisition date — a
-clinician needs it, and the access policy already protects it; the **file** gets a date shifted by a
-per-patient offset, so intervals between a patient's films survive and no real date does.
-
-**The head is linear on frozen features, which makes the map exact.** The backbone is an ImageNet ResNet-50
-that is never fine-tuned; each finding is a logistic regression on its 2048 pooled features. Because global
-average pooling is linear, the class activation map is `w · f(x, y)` with the very weights the probability
-uses — not an approximation of them (Zhou et al., CVPR 2016). The graph is loaded once with the pre-pool
-activation exposed as a second output, so score and map come from a single forward pass.
-
-**Only what survived a stated bar is shown.** Fourteen findings were modelled; eight met a bar fixed before
-the test set was touched (ROC-AUC ≥ 0.70, bootstrap interval starting ≥ 0.65, ≥ 30 positive test films) and
-the other six are reported in the model card and shown nowhere in the product. Each finding carries two
-measured operating points — a rule-out cut-off at 90% sensitivity and an attention cut-off at 60% — so the
-interface can say "not ruled out" where that is what the number means, and reserve "for attention" for the
-higher one.
-
 ## 5. Query routing
 
 A rule-based router (`app/routing/router.py`) maps question shapes to intents and a fixed tool plan:
@@ -304,9 +257,6 @@ the long tail of unusual phrasings, so that is the only place it is used.
 | **Rules in code, cited to the policy** (discharge checks, NEWS2, rapid response) | A check that must be right every time should not depend on a model's mood; the citation lets a reader verify the rule | Rules can go stale: the draft compares the policy's indexed version with the one the checks were written for and says so |
 | **One FHIR Observation per set of vital signs** | A bundle stays readable while each sign keeps its LOINC code as a component | Not the one-resource-per-sign shape of the US Core vital-signs profile |
 | **In-process event hub for the live board** | No broker at demo scale; events carry ids only, and the board is refetched through the authorized endpoint | Single process only; a shared bus is needed for several instances |
-| **Frozen image backbone + linear heads** instead of a fine-tuned CNN | Trains in minutes on a laptop, keeps inference at ~60 ms on CPU, and makes the activation map exact rather than approximated | About 0.05 less ROC-AUC than a fine-tuned DenseNet-121 of the CheXNet family; stated in the model card |
-| **A publication bar for findings** | A score with a wide interval on 40 positive films is not a finding; the bar is arithmetic, fixed before the test set was read | Six findings are measured and never shown, so absence in the product means nothing |
-| **De-identify DICOM on ingest** | The file is the thing that leaks; the database link is already protected by the access policy | The file loses provenance a hospital might want for reconciliation with the sending PACS |
 
 ## 7. Observability
 

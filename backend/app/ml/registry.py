@@ -41,7 +41,7 @@ def limit_threads(payload: dict, threads: int | None) -> None:
     Artifacts are trained with n_jobs=-1 (every core). On a small container that still sees the host's cores, a
     single prediction would start one worker per host core, each with its own buffers.
     """
-    if not threads or "pipeline" not in payload:  # the imaging heads are linear models, not a pipeline
+    if not threads or "pipeline" not in payload:
         return
     estimator = payload["pipeline"].named_steps["model"]
     if hasattr(estimator, "n_jobs"):
@@ -99,9 +99,11 @@ def sync_registry(db: Session, registry: ModelRegistry | None = None) -> list[Mo
     rows: list[ModelVersion] = []
     if not registry.model_dir.exists():
         return rows
+    on_disk: set[tuple[str, str]] = set()
     for meta_path in sorted(registry.model_dir.glob("*/*/metadata.json")):
         meta = json.loads(meta_path.read_text())
         name, version = meta["model_name"], meta["version"]
+        on_disk.add((name, version))
         row = db.scalar(select(ModelVersion).where(ModelVersion.model_name == name, ModelVersion.version == version))
         if row is None:
             row = ModelVersion(model_name=name, version=version)
@@ -116,6 +118,10 @@ def sync_registry(db: Session, registry: ModelRegistry | None = None) -> list[Mo
         row.artifact_path = str(meta_path.parent.relative_to(registry.model_dir))
         row.is_active = active.get(name) == version
         rows.append(row)
+    # Deactivate historical versions whose artifacts are no longer on disk.
+    for stale in db.scalars(select(ModelVersion).where(ModelVersion.is_active.is_(True))):
+        if (stale.model_name, stale.version) not in on_disk:
+            stale.is_active = False
     db.flush()
     return rows
 

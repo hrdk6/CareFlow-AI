@@ -21,8 +21,7 @@ os.environ.update({
     "CAREFLOW_INJECTION_POLICY": "quarantine",
     "CAREFLOW_LLM_PSEUDONYMIZE": "auto",
     "CAREFLOW_STREAM_MAX_SECONDS": "3",  # the ward stream ends quickly instead of holding the test open
-    "CAREFLOW_IMAGING_TRIAGE": "false",  # keeps the suite offline; the `models` tests score films directly
-    "CAREFLOW_PRIVACY_NER": "false",     # likewise: the name-finding pass is exercised by a `models` test
+    "CAREFLOW_PRIVACY_NER": "false",     # the name-finding pass is exercised by a `models` test
     "CAREFLOW_LLM_CONTEXT_BUDGET_CHARS": "12000",
     "CAREFLOW_STORAGE_DIR": tempfile.mkdtemp(prefix="careflow-test-"),
     "CAREFLOW_LOG_LEVEL": "WARNING",
@@ -35,7 +34,6 @@ from sqlalchemy import select, text  # noqa: E402
 
 from alembic import command  # noqa: E402
 from app.core.ratelimit import login_limiter  # noqa: E402
-from app.db.base import Base  # noqa: E402
 from app.db.session import get_engine, get_session_factory  # noqa: E402
 from app.models import Patient, User  # noqa: E402
 
@@ -57,8 +55,8 @@ def database():
     if not (engine.url.database or "").endswith("_test"):
         pytest.exit(f"Refusing to run: '{engine.url.database}' is not a *_test database", returncode=2)
     with engine.begin() as conn:
-        Base.metadata.drop_all(conn)
-        conn.execute(text("DROP TABLE IF EXISTS alembic_version"))
+        for (tbl,) in conn.execute(text("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")):
+            conn.execute(text(f'DROP TABLE IF EXISTS "{tbl}" CASCADE'))
     command.upgrade(Config(str(BACKEND / "alembic.ini")), "head")  # the real migration, not create_all
 
     from app.ml.registry import sync_registry

@@ -8,7 +8,6 @@ import { useState } from "react";
 import { AssistantPanel } from "@/components/assistant/assistant-panel";
 import { AppointmentsTab, LabsTab, PrescriptionsTab, RecordsTab } from "@/components/patient/clinical-tabs";
 import { FhirExportDrawer } from "@/components/patient/fhir-export";
-import { ImagingTab } from "@/components/patient/imaging-tab";
 import { ObservationsTab } from "@/components/patient/observations";
 import { OverviewTab } from "@/components/patient/overview";
 import { PredictionsTab } from "@/components/patient/predictions";
@@ -24,7 +23,7 @@ import { fmtDate } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import type { PatientClinical, PatientDemographics } from "@/lib/types";
 
-const TAB_IDS = ["overview", "timeline", "observations", "imaging", "records", "prescriptions", "labs", "appointments", "predictions", "similar", "assistant"] as const;
+const TAB_IDS = ["overview", "timeline", "observations", "records", "prescriptions", "labs", "appointments", "predictions", "similar", "assistant"] as const;
 type TabId = (typeof TAB_IDS)[number];
 
 const SEX: Record<string, string> = { F: "Female", M: "Male" };
@@ -140,7 +139,6 @@ export default function PatientProfilePage() {
           { id: "overview", label: "Overview" },
           { id: "timeline", label: "Timeline", hidden: !clinical },
           { id: "observations", label: "Observations", hidden: !clinical },
-          { id: "imaging", label: "Imaging", hidden: !clinical },
           { id: "records", label: "Records", hidden: !clinical },
           { id: "prescriptions", label: "Prescriptions", hidden: !clinical },
           { id: "labs", label: "Labs", hidden: !clinical },
@@ -157,7 +155,6 @@ export default function PatientProfilePage() {
         {tab === "overview" && <OverviewTab patient={patient} clinical={clinical} onOpen={(t) => setTab(t as TabId)} onChanged={reload} />}
         {tab === "timeline" && <TimelineTab patientId={patient.id} />}
         {tab === "observations" && <ObservationsTab patientId={patient.id} patientName={patient.full_name} />}
-        {tab === "imaging" && <ImagingTab patientId={patient.id} />}
         {tab === "records" && <RecordsTab patientId={patient.id} />}
         {tab === "prescriptions" && <PrescriptionsTab patientId={patient.id} />}
         {tab === "labs" && <LabsTab patientId={patient.id} />}

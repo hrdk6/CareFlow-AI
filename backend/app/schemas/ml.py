@@ -23,7 +23,7 @@ class ReferenceAdmission(BaseModel):
 
 
 class PredictionOut(BaseModel):
-    prediction_type: Literal["readmission_30d", "length_of_stay"]
+    prediction_type: Literal["prolonged_stay", "length_of_stay"]
     status: Literal["ok", "not_applicable"]
     reason: str | None = None
     prediction_id: int | None = None
@@ -88,8 +88,6 @@ class ModelCardOut(BaseModel):
     dataset: dict
     features: dict
     metrics: dict
-    # Not every model has a single candidate table or one global importance ranking: the chest
-    # radiograph triage card is one card per finding, and carries its own comparison instead.
     candidates: list[dict] = []
     global_importance: dict = {}
     leakage_ablation: dict = {}

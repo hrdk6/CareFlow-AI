@@ -280,10 +280,10 @@ function ModelOutput({ r }: { r: AIResponse }) {
     <div className="space-y-2">
       {r.predictions.map((p) => (
         <div key={p.prediction_type} className="rounded border border-line bg-panel p-2">
-          <div className="font-medium text-ink">{p.prediction_type === "readmission_30d" ? "30-day readmission model" : "Length-of-stay model"}</div>
+          <div className="font-medium text-ink">{p.prediction_type === "prolonged_stay" ? "Prolonged stay risk model" : "Length-of-stay model"}</div>
           {p.status === "ok" ? (
             <div className="mt-1 text-ink-2">
-              {p.prediction_type === "readmission_30d" ? pct(p.value) : `${p.value?.toFixed(1)} days`} ·{" "}
+              {p.prediction_type === "prolonged_stay" ? pct(p.value) : `${p.value?.toFixed(1)} days`} ·{" "}
               <span className="font-mono">{p.model_name}@{p.model_version}</span> ({p.model_algorithm}) · trained {p.trained_at?.slice(0, 10)}
             </div>
           ) : <div className="text-muted">{p.reason}</div>}

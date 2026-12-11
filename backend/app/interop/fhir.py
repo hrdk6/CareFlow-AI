@@ -33,7 +33,6 @@ from app.models import (
     Appointment,
     Diagnosis,
     Doctor,
-    ImagingStudy,
     LabReport,
     MedicalRecord,
     Medication,
@@ -58,11 +57,6 @@ UCUM = "http://unitsofmeasure.org"
 ICD10CM = "http://hl7.org/fhir/sid/icd-10-cm"
 ATC_SYSTEM = "http://www.whocc.no/atc"
 SNOMED = "http://snomed.info/sct"
-DCM = "http://dicom.nema.org/resources/ontology/DCM"       # DICOM's own code system, used for modality
-DICOM_UID = "urn:dicom:uid"
-ACCESSION_SYSTEM = f"{NS}/sid/accession"
-CXR_SOP_CLASS = "urn:oid:1.2.840.10008.5.1.4.1.1.1.1"      # Digital X-Ray Image Storage - For Presentation
-BODY_SITE = {"CHEST": ("51185008", "Thoracic structure"), "THORAX": ("51185008", "Thoracic structure")}
 HOSPITAL_ID = "careflow"
 
 LAB_LOINC = {  # CareFlow test code -> (LOINC code, LOINC name, UCUM unit)
@@ -110,7 +104,7 @@ DISPOSITION = {"home": ("home", "Home"), "home_health": ("home", "Home"), "skill
                "ama": ("aadvice", "Left against advice"), "expired": ("exp", "Expired")}
 NOTE_TYPE = {"discharge_summary": ("18842-5", "Discharge summary"), "progress_note": ("11506-3", "Progress note"),
              "consultation": ("11488-4", "Consult note"), "emergency": ("34111-5", "Emergency department note"),
-             "follow_up": ("11506-3", "Progress note"), "radiology_report": ("18748-4", "Diagnostic imaging study")}
+             "follow_up": ("11506-3", "Progress note")}
 APPOINTMENT_STATUS = {"scheduled": "booked", "checked_in": "arrived", "completed": "fulfilled",
                       "cancelled": "cancelled", "no_show": "noshow"}
 APPOINTMENT_TYPE = {"follow_up": ("FOLLOWUP", "A follow up visit from a previous appointment"),
@@ -180,8 +174,7 @@ def operation_outcome(status: int, code: str, message: str) -> dict:
 
 def capability_statement(base: str) -> dict:
     exported = ["Practitioner", "Organization", "Encounter", "Condition", "Observation", "MedicationRequest",
-                "AllergyIntolerance", "Appointment", "DocumentReference", "Provenance", "Device", "RiskAssessment",
-                "ImagingStudy", "DiagnosticReport"]
+                "AllergyIntolerance", "Appointment", "DocumentReference", "Provenance", "Device", "RiskAssessment"]
     return {
         "resourceType": "CapabilityStatement", "id": "careflow", "status": "active", "date": "2026-09-18",
         "publisher": "CareFlow AI (portfolio demonstration, synthetic data)", "kind": "instance",
@@ -500,24 +493,7 @@ class FhirExporter:
             resource["context"] = {"encounter": [ref("Encounter", f"adm-{r.admission_id}")]}
         out = [resource]
         prov = r.ai_provenance
-        if prov and prov.get("kind") == "radiology_triage_shown":
-            # Nothing in a radiology report is written by a model. This Provenance says who signed it, and
-            # records the triage assessment the reader had in front of them as a source, not as an author.
-            flagged = ", ".join(prov.get("flagged") or []) or "nothing"
-            summary = (f"Read and signed by {prov['signed_by']}. A triage model ({prov.get('model') or 'none'}) "
-                       f"had flagged {flagged}; the reader recorded '{prov.get('model_agreement')}'.")
-            entry: dict[str, Any] = {
-                "resourceType": "Provenance", "id": f"prov-doc-{r.id}", "meta": _meta(),
-                "text": {"status": "generated", "div": _xhtml(summary)},
-                "target": [ref("DocumentReference", f"doc-{r.id}")], "recorded": prov["signed_at"],
-                "activity": cc(f"{HL7}/v3-DataOperation", "CREATE", "create"),
-                "agent": [{"type": cc(f"{HL7}/provenance-participant-type", "author", "Author"),
-                           "who": author or {"display": prov["signed_by"]}}]}
-            if prov.get("risk_assessment_id"):
-                entry["entity"] = [{"role": "source",
-                                    "what": ref("RiskAssessment", f"risk-{prov['risk_assessment_id']}")}]
-            out.append(entry)
-        elif prov:
+        if prov:
             # Who wrote what: the clinician is the author; the drafting model assembled the text they signed.
             summary = (f"Drafted by {prov['generated_by']}; reviewed, edited ({prov['edited_pct']}% of the text changed) "
                        f"and signed by {prov['signed_by']}.")
@@ -555,7 +531,7 @@ class FhirExporter:
             "resourceType": "RiskAssessment", "id": f"risk-{pred.id}", "meta": _meta(), "status": "final",
             "subject": ref("Patient", p.mrn), "occurrenceDateTime": instant(pred.created_at),
             "method": {"text": f"{mv.model_name} v{mv.version} ({mv.algorithm})"},
-            "prediction": [{"outcome": {"text": "Readmission within 30 days of discharge"},
+            "prediction": [{"outcome": {"text": "Prolonged inpatient stay (>= 5 days)"},
                             "probabilityDecimal": round(pred.value, 4),
                             **({"qualitativeRisk": {"text": pred.label}} if pred.label else {})}],
             "note": [{"text": "Decision-support estimate from a statistical model trained on public de-identified "
@@ -564,79 +540,6 @@ class FhirExporter:
         if pred.admission_id:
             resource["encounter"] = ref("Encounter", f"adm-{pred.admission_id}")
             resource["basis"] = [ref("Encounter", f"adm-{pred.admission_id}")]
-        return resource
-
-    # ------------------------------------------------------------------ imaging
-    def imaging_study(self, study: ImagingStudy, p: Patient) -> dict:
-        """The study as DICOM describes it. The UIDs are the ones CareFlow minted when it de-identified the
-        file - the sender's UIDs were themselves identifiers and are not exported."""
-        modality = {"system": DCM, "code": study.modality}
-        body = BODY_SITE.get((study.body_part or "").upper())
-        series: dict[str, Any] = {
-            "uid": study.series_uid, "number": 1, "modality": modality, "numberOfInstances": 1,
-            "instance": [{"uid": study.sop_uid, "number": 1,
-                          "sopClass": {"system": "urn:ietf:rfc:3986", "code": CXR_SOP_CLASS}}]}
-        if body:
-            series["bodySite"] = {"system": SNOMED, "code": body[0], "display": body[1]}
-        if study.description:
-            series["description"] = study.description
-        resource: dict[str, Any] = {
-            "resourceType": "ImagingStudy", "id": f"img-{study.id}", "meta": _meta(), "status": "available",
-            "identifier": [{"system": DICOM_UID, "value": f"urn:oid:{study.study_uid}"},
-                           {"use": "usual", "system": ACCESSION_SYSTEM, "value": study.accession,
-                            "type": cc(f"{HL7}/v2-0203", "ACSN", "Accession ID")}],
-            "subject": ref("Patient", p.mrn), "started": instant(study.acquired_at),
-            "modality": [modality], "numberOfSeries": 1, "numberOfInstances": 1, "series": [series]}
-        if study.description:
-            resource["description"] = study.description
-        if study.indication:
-            resource["reasonCode"] = [{"text": study.indication}]
-        if study.admission_id:
-            resource["encounter"] = ref("Encounter", f"adm-{study.admission_id}")
-        return resource
-
-    def diagnostic_report(self, study: ImagingStudy, p: Patient) -> dict | None:
-        """The radiologist's signed report. A draft is not exported: it is not a report yet."""
-        report = study.report
-        if report is None or report.status != "final":
-            return None
-        code, display = NOTE_TYPE["radiology_report"]
-        body = f"FINDINGS\n{report.findings}\n\nIMPRESSION\n{report.impression}"
-        resource: dict[str, Any] = {
-            "resourceType": "DiagnosticReport", "id": f"rad-{report.id}", "meta": _meta(), "status": "final",
-            "category": [cc(f"{HL7}/v2-0074", "RAD", "Radiology")],
-            "code": cc(LOINC, code, display, text=study.description or "Chest radiograph"),
-            "subject": ref("Patient", p.mrn), "effectiveDateTime": instant(study.acquired_at),
-            "issued": instant(report.signed_at), "imagingStudy": [ref("ImagingStudy", f"img-{study.id}")],
-            "conclusion": report.impression,
-            "presentedForm": [{"contentType": "text/plain", "language": "en",
-                               "data": base64.b64encode(body.encode()).decode(), "title": display}]}
-        signer = report.reported_by
-        performer = self.practitioner(
-            self.db.get(Doctor, signer.doctor_id) if signer and signer.doctor_id else None)
-        if performer:
-            resource["performer"] = [performer]
-        if study.admission_id:
-            resource["encounter"] = ref("Encounter", f"adm-{study.admission_id}")
-        return resource
-
-    def triage_assessment(self, pred: MLPrediction, study: ImagingStudy, p: Patient) -> dict:
-        """What the triage model said about a film: one prediction per finding it is allowed to report."""
-        mv = pred.model_version
-        findings = (pred.explanation or {}).get("findings", [])
-        predictions = [{"outcome": {"text": f["label"]}, "probabilityDecimal": round(f["probability"], 4),
-                        "rationale": f"ROC-AUC {f['roc_auc']} on the held-out test set"} for f in findings]
-        if predictions and pred.label:
-            predictions[0]["qualitativeRisk"] = {"text": pred.label}
-        resource: dict[str, Any] = {
-            "resourceType": "RiskAssessment", "id": f"risk-{pred.id}", "meta": _meta(), "status": "final",
-            "subject": ref("Patient", p.mrn), "occurrenceDateTime": instant(pred.created_at),
-            "method": {"text": f"{mv.model_name} v{mv.version} ({mv.algorithm})"},
-            "basis": [ref("ImagingStudy", f"img-{study.id}")], "prediction": predictions,
-            "note": [{"text": "Reading-order support from a statistical model: not a diagnosis and not a "
-                              "report. Only findings that met the model card's publication bar are listed."}]}
-        if study.admission_id:
-            resource["encounter"] = ref("Encounter", f"adm-{study.admission_id}")
         return resource
 
     # ------------------------------------------------------------------ bundles
@@ -672,15 +575,7 @@ class FhirExporter:
             select(Appointment).where(Appointment.patient_id == p.id).order_by(Appointment.scheduled_start))]
         resources += [self.risk_assessment(pred, p) for pred in db.scalars(
             select(MLPrediction).where(MLPrediction.patient_id == p.id,
-                                       MLPrediction.prediction_type == "readmission_30d")
+                                       MLPrediction.prediction_type == "prolonged_stay")
             .order_by(MLPrediction.created_at))]
-        for study in db.scalars(select(ImagingStudy).where(ImagingStudy.patient_id == p.id)
-                                .order_by(ImagingStudy.acquired_at, ImagingStudy.id)).unique():
-            resources.append(self.imaging_study(study, p))
-            if study.triage is not None:
-                resources.append(self.triage_assessment(study.triage, study, p))
-            report = self.diagnostic_report(study, p)
-            if report is not None:
-                resources.append(report)
         patient = self.patient(p)
         return self.searchset([patient], resources + list(self.extra.values()), self_url)

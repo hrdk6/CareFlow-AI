@@ -152,7 +152,7 @@ def _prediction(ev: EvidenceStore, key: str, explain: bool) -> list[str]:
     cite = f" [{ref}]" if ref else ""
     if key == "readmission":
         ratio = pred.value / pred.context["base_rate"]
-        out = [f"**Model estimate:** {pred.value:.1%} probability of readmission within 30 days of the admission "
+        out = [f"**Model estimate:** {pred.value:.1%} probability of a prolonged inpatient stay (>= 5 days) for the admission "
                f"for *{pred.reference.reason}*{cite} - {ratio:.1f}× the average rate in the training data "
                f"({pred.context['base_rate']:.1%}); risk band **{pred.label}**, "
                f"{'above' if pred.flagged else 'below'} the model's alert threshold of {pred.threshold:.1%}. "
@@ -167,7 +167,7 @@ def _prediction(ev: EvidenceStore, key: str, explain: bool) -> list[str]:
         out += [f"- {f.label} = {f.value} contributed toward a {'higher' if f.direction == 'up' else 'lower'} "
                 f"predicted {'risk' if key == 'readmission' else 'stay'} ({f.contribution:+.3f})" for f in pred.factors[:5]]
         out.append("These attributions describe how the model reached its estimate; they are not causes of "
-                   "readmission.")
+                   "clinical risk.")
     out += [f"_Note: {n}_" for n in pred.notes]
     return out
 

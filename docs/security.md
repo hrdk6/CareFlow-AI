@@ -14,7 +14,6 @@
 | Patient identifiers leaving the network | A prompt sent to a hosted model provider | Pseudonymisation gateway: identifiers replaced before sending, restored on the server |
 | Machine-written text entering the record | A drafted discharge summary saved unreviewed | Drafts are stored separately; only a clinician's signature writes a record, and unsupported sentences must be confirmed |
 | A live feed widening access | A ward stream showing patients the viewer may not see | Events carry ids and a score only, are filtered per subscriber, and the access snapshot is re-checked |
-| Identity leaving in a file rather than a field | A DICOM study forwarded with its header intact | Files are de-identified before they are stored; the patient link lives in the database, under the access policy |
 | Prompt injection in documents | A PDF saying "ignore previous instructions…" | Scanner + quarantine, data-only delimiters, tool authorization, citation validation |
 | Credential attacks | Password spraying | Argon2id, generic errors, rate limiting, timing-safe unknown-user path |
 | CSRF | A malicious site POSTing with the user's cookie | `SameSite=Strict` cookie + mandatory custom header on writes |
@@ -115,23 +114,6 @@ API (a patient outside the caller's care is a 404, as everywhere), `$everything`
 clinical read permission, every export is audited with resource counts only, and errors are returned as FHIR
 `OperationOutcome`. `/fhir/metadata` is public because a CapabilityStatement contains no patient data.
 
-## 9c. Imaging
-
-A DICOM file is de-identified **before it is written to disk**, following PS3.15 Annex E's Basic
-Application Level Confidentiality Profile with the options for modified dates (113107) and retained patient
-characteristics (113109): X-type attributes are removed, Z-type attributes are kept and emptied (other
-software requires them to exist), private tags are dropped, study/series/instance UIDs are regenerated
-because the sender's UIDs are themselves identifiers, dates are shifted by one offset per patient, and the
-result is stamped `PatientIdentityRemoved = YES` with the method. What was removed is kept with the study
-and shown in the UI, so the claim is checkable rather than a promise.
-
-The real acquisition date stays in the database, not in the file: de-identification protects a file that
-may leave the hospital, not the clinician reading it, and the database is already behind the access policy.
-Every study, every rendered film and every report goes through `AccessPolicy` like the rest of the record —
-a study belonging to a patient outside the caller's care is a 404, and each view of a film is audited.
-Reports are written by clinicians; the triage model writes nothing, and only a clinician with a doctor
-profile can sign a report into the medical record.
-
 ## 10. Known gaps (deliberately out of scope)
 
 * No MFA, SSO/OIDC, password reset flow or refresh-token rotation; no server-side token revocation list (short expiry instead).
@@ -142,6 +124,5 @@ profile can sign a report into the medical record.
 * Heuristic injection detection can be evaded; the architecture limits the blast radius (authorization, no DB access for the model) rather than relying on detection.
 * "Break-glass" emergency access is not implemented.
 * Pseudonymisation is **not** de-identification: clinical dates and ages are deliberately kept (a summary needs them) and this hospital's own staff names are kept. The third pass that masks other people in free text is a general-purpose tagger (CoNLL-2003), not a clinical de-identification model, so it has good but imperfect recall on clinical prose; a model trained on clinical text (i2b2) is the upgrade. It can also be switched off, and then the answer says so instead of claiming it ran.
-* Imaging de-identification covers the header, not the pixels: a film with an identifier burned into the image would keep it. Real deployments run OCR over the pixel data for exactly this; CareFlow does not.
 * The event stream is in-process: with several API instances a subscriber only sees events raised by its own process (the board's periodic refresh still keeps it correct). A shared bus (Redis pub/sub, Postgres `LISTEN/NOTIFY`) is the fix.
 * The FHIR export is read-only, one patient per request: no writes, no bulk `$export`, and no SMART on FHIR / OAuth scopes — authorization is CareFlow's own session and policy.

@@ -1,0 +1,1227 @@
+{
+  "task": "classification",
+  "algorithm": "xgboost:class_weight",
+  "target": "prolonged inpatient stay (lengthofstay >= 5 days)",
+  "dataset": {
+    "id": "microsoft_hospital_los",
+    "name": "Microsoft Hospital Length of Stay (LengthOfStay.csv)",
+    "publisher": "Microsoft Machine Learning Server (open-source benchmark)",
+    "license": "MIT",
+    "source_url": "https://github.com/microsoft/r-server-hospital-length-of-stay",
+    "sha256": "6c688ccbadf1d74250047ad6d4160886055ccab5edf07d1e014c40f185b9ddcd",
+    "rows_raw": 100000,
+    "rows_used": 100000,
+    "rows_excluded": {
+      "invalid_gender": 0,
+      "duplicate_rows": 0
+    },
+    "total_columns": 28,
+    "feature_columns": 23
+  },
+  "features": {
+    "set": "hospital_stay_clinical_v2",
+    "numeric": [
+      "rcount",
+      "dialysisrenalendstage",
+      "asthma",
+      "irondef",
+      "pneum",
+      "substancedependence",
+      "psychologicaldisordermajor",
+      "depress",
+      "psychother",
+      "fibrosisandother",
+      "malnutrition",
+      "hemo",
+      "hematocrit",
+      "neutrophils",
+      "sodium",
+      "glucose",
+      "bloodureanitro",
+      "creatinine",
+      "bmi",
+      "pulse",
+      "respiration",
+      "secondarydiagnosisnonicd9"
+    ],
+    "categorical": [
+      "gender"
+    ],
+    "labels": {
+      "rcount": "Prior readmissions (180 days)",
+      "dialysisrenalendstage": "End-stage / advanced renal disease",
+      "asthma": "Asthma",
+      "irondef": "Iron deficiency / anemia",
+      "pneum": "Pneumonia",
+      "substancedependence": "Substance dependence",
+      "psychologicaldisordermajor": "Major psychological disorder",
+      "depress": "Depression",
+      "psychother": "Other psychiatric disorder",
+      "fibrosisandother": "Pulmonary / organ fibrosis",
+      "malnutrition": "Malnutrition / dehydration risk",
+      "hemo": "Hematologic disorder",
+      "hematocrit": "Hemoglobin / hematocrit index (g/dL)",
+      "neutrophils": "Neutrophils / WBC count (10^9/L)",
+      "sodium": "Serum sodium (mmol/L)",
+      "glucose": "Serum glucose (mg/dL)",
+      "bloodureanitro": "Blood urea nitrogen (mg/dL)",
+      "creatinine": "Serum creatinine (mg/dL)",
+      "bmi": "Body mass index (kg/m\u00b2)",
+      "pulse": "Heart rate / pulse (bpm)",
+      "respiration": "Respiration index",
+      "secondarydiagnosisnonicd9": "Secondary diagnosis count",
+      "gender": "Sex"
+    },
+    "catalog": [
+      {
+        "name": "eid",
+        "label": "Encounter ID",
+        "role": "excluded",
+        "dtype": "identifier",
+        "unit": "",
+        "group": "Excluded",
+        "db_source": "Admission.id",
+        "reason": "Row identifier \u2014 carries no clinical signal and must never be fed to a model."
+      },
+      {
+        "name": "vdate",
+        "label": "Admission date",
+        "role": "excluded",
+        "dtype": "date",
+        "unit": "",
+        "group": "Excluded",
+        "db_source": "Admission.admitted_at",
+        "reason": "Excluded with discharge date to prevent date-subtraction target leakage."
+      },
+      {
+        "name": "rcount",
+        "label": "Prior readmissions (180 days)",
+        "role": "feature",
+        "dtype": "numeric",
+        "unit": "0\u20135+",
+        "group": "Utilization",
+        "db_source": "Admissions in prior 180 days (capped at 5)"
+      },
+      {
+        "name": "gender",
+        "label": "Sex",
+        "role": "feature",
+        "dtype": "categorical",
+        "unit": "F / M",
+        "group": "Demographics",
+        "db_source": "Patient.sex"
+      },
+      {
+        "name": "dialysisrenalendstage",
+        "label": "End-stage / advanced renal disease",
+        "role": "feature",
+        "dtype": "binary",
+        "unit": "0 / 1",
+        "group": "Comorbidities",
+        "db_source": "Diagnosis N18.* with low eGFR"
+      },
+      {
+        "name": "asthma",
+        "label": "Asthma",
+        "role": "feature",
+        "dtype": "binary",
+        "unit": "0 / 1",
+        "group": "Comorbidities",
+        "db_source": "Diagnosis J45.*"
+      },
+      {
+        "name": "irondef",
+        "label": "Iron deficiency / anemia",
+        "role": "feature",
+        "dtype": "binary",
+        "unit": "0 / 1",
+        "group": "Comorbidities",
+        "db_source": "Diagnosis D50.* or low HGB (< 11.5 g/dL)"
+      },
+      {
+        "name": "pneum",
+        "label": "Pneumonia",
+        "role": "feature",
+        "dtype": "binary",
+        "unit": "0 / 1",
+        "group": "Comorbidities",
+        "db_source": "Diagnosis J18.*"
+      },
+      {
+        "name": "substancedependence",
+        "label": "Substance dependence",
+        "role": "feature",
+        "dtype": "binary",
+        "unit": "0 / 1",
+        "group": "Comorbidities",
+        "db_source": "Diagnosis F10\u2013F19"
+      },
+      {
+        "name": "psychologicaldisordermajor",
+        "label": "Major psychological disorder",
+        "role": "feature",
+        "dtype": "binary",
+        "unit": "0 / 1",
+        "group": "Comorbidities",
+        "db_source": "Diagnosis F20\u2013F31 / F33"
+      },
+      {
+        "name": "depress",
+        "label": "Depression",
+        "role": "feature",
+        "dtype": "binary",
+        "unit": "0 / 1",
+        "group": "Comorbidities",
+        "db_source": "Diagnosis F32.*"
+      },
+      {
+        "name": "psychother",
+        "label": "Other psychiatric disorder",
+        "role": "feature",
+        "dtype": "binary",
+        "unit": "0 / 1",
+        "group": "Comorbidities",
+        "db_source": "Other F* psychiatric diagnosis"
+      },
+      {
+        "name": "fibrosisandother",
+        "label": "Pulmonary / organ fibrosis",
+        "role": "feature",
+        "dtype": "binary",
+        "unit": "0 / 1",
+        "group": "Comorbidities",
+        "db_source": "Diagnosis J44.* / J84.*"
+      },
+      {
+        "name": "malnutrition",
+        "label": "Malnutrition / dehydration risk",
+        "role": "feature",
+        "dtype": "binary",
+        "unit": "0 / 1",
+        "group": "Comorbidities",
+        "db_source": "Diagnosis E40\u2013E46 / E86.0"
+      },
+      {
+        "name": "hemo",
+        "label": "Hematologic disorder",
+        "role": "feature",
+        "dtype": "binary",
+        "unit": "0 / 1",
+        "group": "Comorbidities",
+        "db_source": "Diagnosis D55\u2013D77"
+      },
+      {
+        "name": "hematocrit",
+        "label": "Hemoglobin / hematocrit index",
+        "role": "feature",
+        "dtype": "numeric",
+        "unit": "g/dL",
+        "group": "Laboratory",
+        "db_source": "LabReport (HGB)"
+      },
+      {
+        "name": "neutrophils",
+        "label": "Neutrophils / WBC count",
+        "role": "feature",
+        "dtype": "numeric",
+        "unit": "10^9/L",
+        "group": "Laboratory",
+        "db_source": "LabReport (WBC)"
+      },
+      {
+        "name": "sodium",
+        "label": "Serum sodium",
+        "role": "feature",
+        "dtype": "numeric",
+        "unit": "mmol/L",
+        "group": "Laboratory",
+        "db_source": "LabReport (NA)"
+      },
+      {
+        "name": "glucose",
+        "label": "Serum glucose",
+        "role": "feature",
+        "dtype": "numeric",
+        "unit": "mg/dL",
+        "group": "Laboratory",
+        "db_source": "LabReport (GLU)"
+      },
+      {
+        "name": "bloodureanitro",
+        "label": "Blood urea nitrogen (BUN)",
+        "role": "feature",
+        "dtype": "numeric",
+        "unit": "mg/dL",
+        "group": "Laboratory",
+        "db_source": "LabReport (BUN; median-imputed if absent)"
+      },
+      {
+        "name": "creatinine",
+        "label": "Serum creatinine",
+        "role": "feature",
+        "dtype": "numeric",
+        "unit": "mg/dL",
+        "group": "Laboratory",
+        "db_source": "LabReport (CREAT)"
+      },
+      {
+        "name": "bmi",
+        "label": "Body mass index (BMI)",
+        "role": "feature",
+        "dtype": "numeric",
+        "unit": "kg/m\u00b2",
+        "group": "Vitals & Complexity",
+        "db_source": "Median-imputed (not stored on Patient)"
+      },
+      {
+        "name": "pulse",
+        "label": "Heart rate / pulse",
+        "role": "feature",
+        "dtype": "numeric",
+        "unit": "bpm",
+        "group": "Vitals & Complexity",
+        "db_source": "VitalSigns.heart_rate"
+      },
+      {
+        "name": "respiration",
+        "label": "Respiration index",
+        "role": "feature",
+        "dtype": "numeric",
+        "unit": "index",
+        "group": "Vitals & Complexity",
+        "db_source": "VitalSigns.respiratory_rate (scaled)"
+      },
+      {
+        "name": "secondarydiagnosisnonicd9",
+        "label": "Secondary diagnosis count",
+        "role": "feature",
+        "dtype": "numeric",
+        "unit": "count",
+        "group": "Vitals & Complexity",
+        "db_source": "Count of active / admission secondary diagnoses"
+      },
+      {
+        "name": "discharged",
+        "label": "Discharge date",
+        "role": "excluded",
+        "dtype": "date",
+        "unit": "",
+        "group": "Excluded",
+        "db_source": "Admission.discharged_at",
+        "reason": "Direct target leakage: discharged \u2212 vdate equals lengthofstay exactly."
+      },
+      {
+        "name": "facid",
+        "label": "Facility ID (A\u2013E)",
+        "role": "excluded",
+        "dtype": "categorical",
+        "unit": "A / B / C / D / E",
+        "group": "Excluded",
+        "db_source": "Not used (hospital-specific site code)",
+        "reason": "Site-specific ID excluded so models generalize across hospitals (portability ablation \u0394R\u00b2 = 0.0008)."
+      },
+      {
+        "name": "lengthofstay",
+        "label": "Length of stay (target)",
+        "role": "target",
+        "dtype": "numeric",
+        "unit": "days (1\u201317)",
+        "group": "Target",
+        "db_source": "Admission.length_of_stay_days",
+        "reason": "Regression target (days); classification target is lengthofstay >= 5 days (prolonged stay)."
+      }
+    ]
+  },
+  "split": {
+    "method": "stratified 70/15/15 (zero duplicate rows)",
+    "train": 70000,
+    "validation": 15000,
+    "test": 15000,
+    "seed": 42
+  },
+  "selection_metric": "validation PR-AUC",
+  "threshold": {
+    "value": 0.4286,
+    "method": "F1-optimal on calibrated validation scores"
+  },
+  "risk_bands": {
+    "moderate": 0.3831,
+    "high": 0.6704,
+    "definition": "moderate >= training base rate, high >= 1.75x base rate"
+  },
+  "calibration": {
+    "method": "isotonic (validation)",
+    "test_brier_uncalibrated": 0.0274,
+    "test_brier_calibrated": 0.0255
+  },
+  "metrics": {
+    "test": {
+      "n": 15000,
+      "prevalence": 0.3831,
+      "threshold": 0.4286,
+      "roc_auc": 0.9954,
+      "pr_auc": 0.9918,
+      "brier": 0.0255,
+      "accuracy": 0.9635,
+      "precision": 0.925,
+      "recall": 0.9847,
+      "f1": 0.9539,
+      "confusion_matrix": {
+        "tn": 8795,
+        "fp": 459,
+        "fn": 88,
+        "tp": 5658
+      },
+      "roc_curve": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.6791
+        ],
+        [
+          0.0,
+          0.7196
+        ],
+        [
+          0.0,
+          0.7221
+        ],
+        [
+          0.0001,
+          0.7534
+        ],
+        [
+          0.0003,
+          0.7769
+        ],
+        [
+          0.0004,
+          0.7835
+        ],
+        [
+          0.0009,
+          0.7955
+        ],
+        [
+          0.0014,
+          0.8073
+        ],
+        [
+          0.0017,
+          0.8122
+        ],
+        [
+          0.0022,
+          0.8178
+        ],
+        [
+          0.0022,
+          0.8187
+        ],
+        [
+          0.0038,
+          0.8308
+        ],
+        [
+          0.0054,
+          0.8401
+        ],
+        [
+          0.0121,
+          0.881
+        ],
+        [
+          0.0128,
+          0.885
+        ],
+        [
+          0.0135,
+          0.8888
+        ],
+        [
+          0.0136,
+          0.889
+        ],
+        [
+          0.014,
+          0.8907
+        ],
+        [
+          0.029,
+          0.949
+        ],
+        [
+          0.0291,
+          0.9497
+        ],
+        [
+          0.0292,
+          0.9499
+        ],
+        [
+          0.0293,
+          0.9501
+        ],
+        [
+          0.0307,
+          0.9527
+        ],
+        [
+          0.0397,
+          0.9706
+        ],
+        [
+          0.0398,
+          0.9709
+        ],
+        [
+          0.0406,
+          0.9729
+        ],
+        [
+          0.0408,
+          0.973
+        ],
+        [
+          0.0443,
+          0.9779
+        ],
+        [
+          0.0444,
+          0.9781
+        ],
+        [
+          0.0448,
+          0.9786
+        ],
+        [
+          0.0488,
+          0.9835
+        ],
+        [
+          0.0491,
+          0.9836
+        ],
+        [
+          0.0494,
+          0.9843
+        ],
+        [
+          0.05,
+          0.9847
+        ],
+        [
+          0.0502,
+          0.9849
+        ],
+        [
+          0.0505,
+          0.985
+        ],
+        [
+          0.0557,
+          0.988
+        ],
+        [
+          0.0558,
+          0.9882
+        ],
+        [
+          0.0586,
+          0.9889
+        ],
+        [
+          0.0589,
+          0.9892
+        ],
+        [
+          0.0601,
+          0.9897
+        ],
+        [
+          0.0605,
+          0.9897
+        ],
+        [
+          0.0629,
+          0.9903
+        ],
+        [
+          0.0654,
+          0.991
+        ],
+        [
+          0.0659,
+          0.991
+        ],
+        [
+          0.0663,
+          0.9913
+        ],
+        [
+          0.067,
+          0.9916
+        ],
+        [
+          0.0806,
+          0.9943
+        ],
+        [
+          0.0809,
+          0.9946
+        ],
+        [
+          0.0842,
+          0.995
+        ],
+        [
+          0.0847,
+          0.995
+        ],
+        [
+          0.0874,
+          0.9951
+        ],
+        [
+          0.1163,
+          0.9969
+        ],
+        [
+          0.1257,
+          0.9977
+        ],
+        [
+          0.1636,
+          0.9988
+        ],
+        [
+          0.1667,
+          0.9988
+        ],
+        [
+          0.2139,
+          0.9993
+        ],
+        [
+          0.2372,
+          0.9997
+        ],
+        [
+          1.0,
+          1.0
+        ]
+      ],
+      "pr_curve": [
+        [
+          0.0,
+          1.0
+        ],
+        [
+          0.6791,
+          1.0
+        ],
+        [
+          0.7196,
+          1.0
+        ],
+        [
+          0.751,
+          0.9998
+        ],
+        [
+          0.755,
+          0.9995
+        ],
+        [
+          0.7785,
+          0.9993
+        ],
+        [
+          0.7955,
+          0.9983
+        ],
+        [
+          0.8073,
+          0.9972
+        ],
+        [
+          0.8122,
+          0.9966
+        ],
+        [
+          0.818,
+          0.9958
+        ],
+        [
+          0.8307,
+          0.9929
+        ],
+        [
+          0.831,
+          0.9927
+        ],
+        [
+          0.881,
+          0.9784
+        ],
+        [
+          0.8813,
+          0.9784
+        ],
+        [
+          0.885,
+          0.9773
+        ],
+        [
+          0.889,
+          0.9761
+        ],
+        [
+          0.8891,
+          0.9759
+        ],
+        [
+          0.8907,
+          0.9752
+        ],
+        [
+          0.9492,
+          0.9532
+        ],
+        [
+          0.9495,
+          0.9532
+        ],
+        [
+          0.9497,
+          0.953
+        ],
+        [
+          0.9501,
+          0.9529
+        ],
+        [
+          0.9502,
+          0.9527
+        ],
+        [
+          0.968,
+          0.9392
+        ],
+        [
+          0.9709,
+          0.9383
+        ],
+        [
+          0.9711,
+          0.9381
+        ],
+        [
+          0.9729,
+          0.937
+        ],
+        [
+          0.9779,
+          0.9321
+        ],
+        [
+          0.9781,
+          0.932
+        ],
+        [
+          0.9782,
+          0.9319
+        ],
+        [
+          0.9835,
+          0.9259
+        ],
+        [
+          0.9835,
+          0.9256
+        ],
+        [
+          0.9836,
+          0.9255
+        ],
+        [
+          0.9847,
+          0.925
+        ],
+        [
+          0.9847,
+          0.9242
+        ],
+        [
+          0.9849,
+          0.9241
+        ],
+        [
+          0.9878,
+          0.9176
+        ],
+        [
+          0.988,
+          0.9167
+        ],
+        [
+          0.9889,
+          0.9132
+        ],
+        [
+          0.989,
+          0.9129
+        ],
+        [
+          0.9897,
+          0.9115
+        ],
+        [
+          0.9897,
+          0.9108
+        ],
+        [
+          0.9903,
+          0.9075
+        ],
+        [
+          0.9903,
+          0.9072
+        ],
+        [
+          0.991,
+          0.904
+        ],
+        [
+          0.9911,
+          0.9033
+        ],
+        [
+          0.9913,
+          0.9031
+        ],
+        [
+          0.9913,
+          0.9028
+        ],
+        [
+          0.9916,
+          0.9019
+        ],
+        [
+          0.9943,
+          0.8845
+        ],
+        [
+          0.9946,
+          0.8843
+        ],
+        [
+          0.995,
+          0.8801
+        ],
+        [
+          0.995,
+          0.8794
+        ],
+        [
+          0.9951,
+          0.8761
+        ],
+        [
+          0.9977,
+          0.8315
+        ],
+        [
+          0.9983,
+          0.8282
+        ],
+        [
+          0.9988,
+          0.7882
+        ],
+        [
+          0.9993,
+          0.7437
+        ],
+        [
+          0.9997,
+          0.7235
+        ],
+        [
+          1.0,
+          0.3831
+        ]
+      ],
+      "calibration": [
+        {
+          "mean_predicted": 0.0,
+          "observed_rate": 0.0,
+          "n": 5810
+        },
+        {
+          "mean_predicted": 0.0007,
+          "observed_rate": 0.0027,
+          "n": 1469
+        },
+        {
+          "mean_predicted": 0.0761,
+          "observed_rate": 0.0727,
+          "n": 1693
+        },
+        {
+          "mean_predicted": 0.7591,
+          "observed_rate": 0.7339,
+          "n": 1522
+        },
+        {
+          "mean_predicted": 0.9893,
+          "observed_rate": 0.9936,
+          "n": 627
+        },
+        {
+          "mean_predicted": 1.0,
+          "observed_rate": 1.0,
+          "n": 3879
+        }
+      ]
+    },
+    "baseline_validation": {
+      "n": 15000,
+      "prevalence": 0.3831,
+      "threshold": 0.5,
+      "roc_auc": 0.5,
+      "pr_auc": 0.3831,
+      "brier": 0.2363,
+      "accuracy": 0.6169,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "confusion_matrix": {
+        "tn": 9254,
+        "fp": 0,
+        "fn": 5746,
+        "tp": 0
+      }
+    }
+  },
+  "candidates": [
+    {
+      "candidate": "logistic_regression:none",
+      "algorithm": "logistic_regression",
+      "imbalance": "none",
+      "fit_seconds": 0.2,
+      "validation": {
+        "n": 15000,
+        "prevalence": 0.3831,
+        "threshold": 0.4281,
+        "roc_auc": 0.9382,
+        "pr_auc": 0.9247,
+        "brier": 0.0894,
+        "accuracy": 0.8665,
+        "precision": 0.8202,
+        "recall": 0.8345,
+        "f1": 0.8273,
+        "confusion_matrix": {
+          "tn": 8203,
+          "fp": 1051,
+          "fn": 951,
+          "tp": 4795
+        }
+      },
+      "test": {
+        "n": 15000,
+        "prevalence": 0.3831,
+        "threshold": 0.4281,
+        "roc_auc": 0.9378,
+        "pr_auc": 0.926,
+        "brier": 0.0902,
+        "accuracy": 0.8601,
+        "precision": 0.8079,
+        "recall": 0.8328,
+        "f1": 0.8201,
+        "confusion_matrix": {
+          "tn": 8116,
+          "fp": 1138,
+          "fn": 961,
+          "tp": 4785
+        }
+      }
+    },
+    {
+      "candidate": "logistic_regression:class_weight",
+      "algorithm": "logistic_regression",
+      "imbalance": "class_weight",
+      "fit_seconds": 0.2,
+      "validation": {
+        "n": 15000,
+        "prevalence": 0.3831,
+        "threshold": 0.5668,
+        "roc_auc": 0.939,
+        "pr_auc": 0.9241,
+        "brier": 0.0939,
+        "accuracy": 0.8663,
+        "precision": 0.8203,
+        "recall": 0.8336,
+        "f1": 0.8269,
+        "confusion_matrix": {
+          "tn": 8205,
+          "fp": 1049,
+          "fn": 956,
+          "tp": 4790
+        }
+      },
+      "test": {
+        "n": 15000,
+        "prevalence": 0.3831,
+        "threshold": 0.5668,
+        "roc_auc": 0.9387,
+        "pr_auc": 0.926,
+        "brier": 0.0957,
+        "accuracy": 0.8601,
+        "precision": 0.8082,
+        "recall": 0.8324,
+        "f1": 0.8201,
+        "confusion_matrix": {
+          "tn": 8119,
+          "fp": 1135,
+          "fn": 963,
+          "tp": 4783
+        }
+      }
+    },
+    {
+      "candidate": "random_forest:none",
+      "algorithm": "random_forest",
+      "imbalance": "none",
+      "fit_seconds": 2.9,
+      "validation": {
+        "n": 15000,
+        "prevalence": 0.3831,
+        "threshold": 0.4208,
+        "roc_auc": 0.9878,
+        "pr_auc": 0.9821,
+        "brier": 0.0494,
+        "accuracy": 0.9392,
+        "precision": 0.9202,
+        "recall": 0.9212,
+        "f1": 0.9207,
+        "confusion_matrix": {
+          "tn": 8795,
+          "fp": 459,
+          "fn": 453,
+          "tp": 5293
+        }
+      },
+      "test": {
+        "n": 15000,
+        "prevalence": 0.3831,
+        "threshold": 0.4208,
+        "roc_auc": 0.9871,
+        "pr_auc": 0.9812,
+        "brier": 0.0502,
+        "accuracy": 0.9357,
+        "precision": 0.9129,
+        "recall": 0.9198,
+        "f1": 0.9163,
+        "confusion_matrix": {
+          "tn": 8750,
+          "fp": 504,
+          "fn": 461,
+          "tp": 5285
+        }
+      }
+    },
+    {
+      "candidate": "random_forest:class_weight",
+      "algorithm": "random_forest",
+      "imbalance": "class_weight",
+      "fit_seconds": 2.6,
+      "validation": {
+        "n": 15000,
+        "prevalence": 0.3831,
+        "threshold": 0.4846,
+        "roc_auc": 0.9876,
+        "pr_auc": 0.9816,
+        "brier": 0.0505,
+        "accuracy": 0.9387,
+        "precision": 0.9219,
+        "recall": 0.9177,
+        "f1": 0.9198,
+        "confusion_matrix": {
+          "tn": 8807,
+          "fp": 447,
+          "fn": 473,
+          "tp": 5273
+        }
+      },
+      "test": {
+        "n": 15000,
+        "prevalence": 0.3831,
+        "threshold": 0.4846,
+        "roc_auc": 0.9868,
+        "pr_auc": 0.9806,
+        "brier": 0.0516,
+        "accuracy": 0.9347,
+        "precision": 0.9132,
+        "recall": 0.9168,
+        "f1": 0.915,
+        "confusion_matrix": {
+          "tn": 8753,
+          "fp": 501,
+          "fn": 478,
+          "tp": 5268
+        }
+      }
+    },
+    {
+      "candidate": "xgboost:none",
+      "algorithm": "xgboost",
+      "imbalance": "none",
+      "fit_seconds": 1.8,
+      "validation": {
+        "n": 15000,
+        "prevalence": 0.3831,
+        "threshold": 0.3314,
+        "roc_auc": 0.9956,
+        "pr_auc": 0.9929,
+        "brier": 0.0273,
+        "accuracy": 0.9673,
+        "precision": 0.9381,
+        "recall": 0.9793,
+        "f1": 0.9583,
+        "confusion_matrix": {
+          "tn": 8883,
+          "fp": 371,
+          "fn": 119,
+          "tp": 5627
+        }
+      },
+      "test": {
+        "n": 15000,
+        "prevalence": 0.3831,
+        "threshold": 0.3314,
+        "roc_auc": 0.9954,
+        "pr_auc": 0.9928,
+        "brier": 0.0275,
+        "accuracy": 0.9641,
+        "precision": 0.9308,
+        "recall": 0.9791,
+        "f1": 0.9544,
+        "confusion_matrix": {
+          "tn": 8836,
+          "fp": 418,
+          "fn": 120,
+          "tp": 5626
+        }
+      }
+    },
+    {
+      "candidate": "xgboost:class_weight",
+      "algorithm": "xgboost",
+      "imbalance": "class_weight",
+      "fit_seconds": 1.6,
+      "validation": {
+        "n": 15000,
+        "prevalence": 0.3831,
+        "threshold": 0.3748,
+        "roc_auc": 0.9957,
+        "pr_auc": 0.993,
+        "brier": 0.0267,
+        "accuracy": 0.9678,
+        "precision": 0.9345,
+        "recall": 0.985,
+        "f1": 0.9591,
+        "confusion_matrix": {
+          "tn": 8857,
+          "fp": 397,
+          "fn": 86,
+          "tp": 5660
+        }
+      },
+      "test": {
+        "n": 15000,
+        "prevalence": 0.3831,
+        "threshold": 0.3748,
+        "roc_auc": 0.9955,
+        "pr_auc": 0.9929,
+        "brier": 0.0274,
+        "accuracy": 0.9635,
+        "precision": 0.9258,
+        "recall": 0.9835,
+        "f1": 0.9538,
+        "confusion_matrix": {
+          "tn": 8801,
+          "fp": 453,
+          "fn": 95,
+          "tp": 5651
+        }
+      }
+    }
+  ],
+  "global_importance": {
+    "rcount": 3.99185,
+    "psychologicaldisordermajor": 0.9605,
+    "creatinine": 0.83765,
+    "sodium": 0.83248,
+    "bmi": 0.81937,
+    "pulse": 0.81815,
+    "hematocrit": 0.80512,
+    "glucose": 0.80156,
+    "respiration": 0.79651,
+    "neutrophils": 0.38881,
+    "hemo": 0.35877,
+    "irondef": 0.32856,
+    "bloodureanitro": 0.26984,
+    "substancedependence": 0.24148,
+    "pneum": 0.16292,
+    "asthma": 0.15091,
+    "psychother": 0.14215,
+    "malnutrition": 0.13021,
+    "dialysisrenalendstage": 0.10695,
+    "depress": 0.10684,
+    "fibrosisandother": 0.01278,
+    "gender": 0.01124,
+    "secondarydiagnosisnonicd9": 0.00959
+  },
+  "leakage_ablation": {
+    "clean_features_test": {
+      "accuracy": 0.9635,
+      "precision": 0.925,
+      "roc_auc": 0.9954,
+      "pr_auc": 0.9918
+    },
+    "with_date_leakage_test": {
+      "accuracy": 1.0,
+      "precision": 1.0,
+      "roc_auc": 1.0,
+      "pr_auc": 1.0
+    },
+    "excluded_columns": [
+      "eid",
+      "vdate",
+      "discharged",
+      "facid"
+    ],
+    "note": "Admission and discharge dates (vdate, discharged) are excluded because discharged \u2212 vdate trivially determines stay duration (100% leakage). Facility ID (facid) and encounter ID (eid) are excluded so the model generalizes across hospitals."
+  },
+  "explanation_space": "log_odds",
+  "intended_use": "Decision support at admission to flag patients likely to require a prolonged inpatient stay (>= 5 days) for early bed management and transitional-care planning. Not a diagnosis. Not validated for clinical use.",
+  "limitations": [
+    "Trained on the public Microsoft Hospital Length of Stay benchmark (100,000 synthetic hospital encounters); local hospital validation is required before clinical deployment.",
+    "Features not recorded in CareFlow (e.g., BMI, BUN) are median-imputed inside the pipeline.",
+    "SHAP attributions explain how the model produced its score, not causal clinical effects."
+  ],
+  "model_name": "prolonged_stay",
+  "version": "1.0.0",
+  "trained_at": "2026-12-11T19:25:03+00:00",
+  "environment": {
+    "python": "3.12.12",
+    "sklearn": "1.9.1",
+    "xgboost": "3.4.1",
+    "numpy": "2.5.3"
+  }
+}
